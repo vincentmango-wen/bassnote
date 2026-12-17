@@ -1,0 +1,25 @@
+schema: spec-driven
+
+context: |
+  BassNote is a private, cloud-first bass TAB transcription and practice project.
+  Read openspec/project.md for project background and the Phase 0 decision log.
+  The monthly project ceiling is NT$1,000, not authorization to spend.
+  YouTube and YouTube Music links are for lookup and supported playback only.
+  Transcription requires original or separately authorized audio; no YouTube audio extraction.
+  Keep credentials, raw provider responses and temporary reports out of Git.
+  Keep offline checks secret-free. Live requests, secrets, spending, deployment and merges require explicit owner authorization.
+  Label unverified results and do not treat capability assumptions as acceptance evidence.
+
+rules:
+  proposal:
+    - Identify scope, non-goals, affected data and any permission, cost or deployment implications.
+    - State the owner decision required before implementation.
+  design:
+    - Explain alternatives, failure behavior and verification approach.
+    - Link any UI mock and document its approval before implementation.
+  specs:
+    - State testable requirements and observable scenarios.
+    - Distinguish verified capabilities from assumptions.
+  tasks:
+    - Keep one implementation checklist and include verification and review.
+    - Record approval evidence and actual commands/results without secrets.
