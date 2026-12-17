@@ -1,0 +1,5 @@
+.env
+.env.*
+phase0-report/
+__pycache__/
+*.pyc
