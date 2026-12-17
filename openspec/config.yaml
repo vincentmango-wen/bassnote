@@ -16,7 +16,7 @@ rules:
     - State the owner decision required before implementation.
   design:
     - Explain alternatives, failure behavior and verification approach.
-    - Link any UI mock and document its approval before implementation.
+    - For frontend UI design, use the UI UX Designer plugin (uiuxdesigner), link the reviewed mock, and record owner approval before implementation.
   specs:
     - State testable requirements and observable scenarios.
     - Distinguish verified capabilities from assumptions.
