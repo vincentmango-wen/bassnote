@@ -290,22 +290,30 @@ def compare(xml, reference, single_bass_output=False):
         expected_by_pitch[pitch].append(onset)
     for pitch, onset in seen:
         observed_by_pitch[pitch].append(onset)
-    errors = []
-    for pitch, onsets in expected_by_pitch.items():
-        xs = sorted(onsets)
-        ys = sorted(observed_by_pitch[pitch])
-        i = j = 0
-        while i < len(xs) and j < len(ys):
-            delta = ys[j] - xs[i]
-            if delta < -ONSET_WINDOW:
-                j += 1
-            elif delta > ONSET_WINDOW:
-                i += 1
-            else:
-                errors.append(abs(delta) * 1000)
-                i += 1
-                j += 1
+    def match(window):
+        errors = []
+        for pitch, onsets in expected_by_pitch.items():
+            xs = sorted(onsets)
+            ys = sorted(observed_by_pitch[pitch])
+            i = j = 0
+            while i < len(xs) and j < len(ys):
+                delta = ys[j] - xs[i]
+                if delta < -window:
+                    j += 1
+                elif delta > window:
+                    i += 1
+                else:
+                    errors.append(abs(delta) * 1000)
+                    i += 1
+                    j += 1
+        return errors
+
+    errors = match(ONSET_WINDOW)
+    strict = match(0.08) if basis == "explicit_score_tempo" else None
     return {
+        "strict_matching_window_ms": 80,
+        "strict_matched_pitched_attacks": len(strict) if strict is not None else None,
+        "strict_pitched_onset_recall_percent": round(len(strict) * 100 / len(wanted), 2) if strict is not None and wanted else None,
         "expected_pitched_attacks": len(wanted), "observed_pitched_attacks": len(seen),
         "matched_pitched_attacks": len(errors), "missing_pitched_attacks": len(wanted) - len(errors),
         "extra_pitched_attacks": len(seen) - len(errors),

@@ -74,6 +74,7 @@ jobs:
             exit 1
           fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        id: checkout
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -88,7 +89,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p phase0-report
-          python3 scripts/audioclear-smoke.py --wav fixtures/night-road-01/night-road-01.mix.wav --reference fixtures/night-road-01/answer.events.json --live --confirm RUN_NIGHT_ROAD_01 --output phase0-report/transcribed.musicxml | tee phase0-report/audioclear.json
+          python3 scripts/audioclear-smoke.py --wav fixtures/night-road-01/night-road-01.mix.wav --reference fixtures/night-road-01/answer.events.json --live --confirm RUN_NIGHT_ROAD_01 | tee phase0-report/audioclear.json
       - name: Run the bounded OpenAI text-edit examples
         if: inputs.mode == 'openai'
         env:
@@ -97,10 +98,17 @@ jobs:
           set -euo pipefail
           mkdir -p phase0-report
           node scripts/openai-smoke.mjs fixtures/night-road-01/answer.events.json --live --confirm RUN_NIGHT_ROAD_01 | tee phase0-report/openai.json
+      - name: Publish a sanitized report in the run summary
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        env:
+          MODE: ${{ inputs.mode }}
+        run: python3 scripts/phase0-summary.py "$MODE" "phase0-report/$MODE.json" >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the review artifacts briefly in this private repository
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: phase-0-${{ inputs.mode }}
-          path: phase0-report/
+          path: |
+            phase0-report/audioclear.json
+            phase0-report/openai.json
           retention-days: 3
           if-no-files-found: error

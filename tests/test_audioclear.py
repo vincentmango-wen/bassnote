@@ -52,6 +52,17 @@ class ScoreTest(unittest.TestCase):
         metrics = audio.compare(XML.replace(b'<sound tempo="80"/>', b""), REF)
         self.assertIsNone(metrics["median_abs_onset_error_ms"])
         self.assertEqual(metrics["timing_basis"], "no_explicit_tempo_reference_80bpm_assumption")
+        self.assertIsNone(metrics["strict_matched_pitched_attacks"])
+        self.assertIsNone(metrics["strict_pitched_onset_recall_percent"])
+
+    def test_strict_80ms_does_not_count_a_100ms_miss(self):
+        reference = [dict(n) for n in REF]
+        reference[2]["start_s"] += 0.1
+        metrics = audio.compare(XML, reference)
+        self.assertEqual(metrics["matched_pitched_attacks"], 2)
+        self.assertEqual(metrics["strict_matching_window_ms"], 80)
+        self.assertEqual(metrics["strict_matched_pitched_attacks"], 1)
+        self.assertEqual(metrics["strict_pitched_onset_recall_percent"], 50)
 
     def test_invalid_or_mismatched_fixture_is_never_uploaded(self):
         with tempfile.TemporaryDirectory() as temp:
