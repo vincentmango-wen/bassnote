@@ -2,6 +2,7 @@ import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location(
@@ -29,6 +30,24 @@ JOB = "job_0123456789"
 UPLOAD = "upl_0123456789"
 STORAGE = "https://test-bucket.s3.us-east-1.amazonaws.com/signed?token=fake"
 RESULT = "https://api.audioclear.app/v1/api-files/fake-signed-token"
+
+
+def dual_notation_xml(tab_first=False):
+    root = ET.fromstring(XML)
+    definitions = root.find("part-list")
+    standard = root.find("part")
+    standard.find("measure/attributes").append(ET.fromstring("<clef><sign>F</sign></clef>"))
+    tab = ET.fromstring(ET.tostring(standard))
+    tab.set("id", "P2")
+    tab.find("measure/attributes/clef/sign").text = "TAB"
+    tab.find("measure").remove(tab.find("measure/direction"))
+    # The TAB coordinate is engraving metadata, not an additional attack.
+    tab.find("measure/note").append(ET.fromstring(
+        "<notations><technical><string>4</string><fret>0</fret></technical></notations>"
+    ))
+    definitions.append(ET.fromstring('<score-part id="P2"><part-name>Electric Bass</part-name></score-part>'))
+    root.insert(1 if tab_first else 2, tab)
+    return root
 
 
 class ScoreTest(unittest.TestCase):
@@ -63,6 +82,61 @@ class ScoreTest(unittest.TestCase):
         self.assertEqual(metrics["strict_matching_window_ms"], 80)
         self.assertEqual(metrics["strict_matched_pitched_attacks"], 1)
         self.assertEqual(metrics["strict_pitched_onset_recall_percent"], 50)
+
+    def test_equivalent_tab_and_standard_notation_are_scored_once_in_either_order(self):
+        baseline = audio.compare(XML, REF)
+        for order in (False, True):
+            with self.subTest(tab_first=order):
+                xml = ET.tostring(dual_notation_xml(tab_first=order))
+                self.assertEqual(audio.compare(xml, REF, single_bass_output=True), baseline)
+
+    def test_duplicate_notation_requires_provider_confirmed_single_bass(self):
+        with self.assertRaisesRegex(audio.Stop, "bass_part_not_unique"):
+            audio.compare(ET.tostring(dual_notation_xml()), REF)
+
+    def test_unproven_duplicate_notation_still_fails_closed(self):
+        cases = (
+            ("P2", "measure/note/pitch/step", "F"),
+            ("P2", "measure/note/duration", "1"),
+            ("P2", "measure/attributes/clef/sign", "F"),
+            ("P1", "measure/direction/sound", None),
+            ("P2", "measure/note/voice", "2"),
+        )
+        for part_id, path, value in cases:
+            with self.subTest(path=path):
+                root = dual_notation_xml()
+                part = root.find(f"part[@id='{part_id}']")
+                if value is None:
+                    part.find("measure/direction").remove(part.find(path))
+                else:
+                    child = part.find(path)
+                    if child is None:
+                        child = ET.SubElement(part.find("measure/note"), "voice")
+                    child.text = value
+                with self.assertRaisesRegex(audio.Stop, "bass_part_not_unique"):
+                    audio.compare(ET.tostring(root), REF, single_bass_output=True)
+
+    def test_independent_tab_tempo_is_not_silently_ignored(self):
+        root = dual_notation_xml()
+        root.find("part[@id='P2']/measure").insert(1, ET.fromstring('<direction><sound tempo="90"/></direction>'))
+        with self.assertRaisesRegex(audio.Stop, "bass_part_not_unique"):
+            audio.compare(ET.tostring(root), REF, single_bass_output=True)
+
+    def test_tab_only_technique_is_not_silently_discarded(self):
+        root = dual_notation_xml()
+        tab_note = root.find("part[@id='P2']/measure/note")
+        ET.SubElement(tab_note.find("notations"), "slide", {"type": "start"})
+        with self.assertRaisesRegex(audio.Stop, "bass_part_not_unique"):
+            audio.compare(ET.tostring(root), REF, single_bass_output=True)
+
+    def test_third_part_is_never_ignored(self):
+        root = dual_notation_xml()
+        p3 = ET.fromstring(ET.tostring(root.find("part[@id='P1']")))
+        p3.set("id", "P3")
+        root.append(p3)
+        root.find("part-list").append(ET.fromstring('<score-part id="P3"><part-name>Piano</part-name></score-part>'))
+        with self.assertRaisesRegex(audio.Stop, "bass_part_not_unique"):
+            audio.compare(ET.tostring(root), REF, single_bass_output=True)
 
     def test_invalid_or_mismatched_fixture_is_never_uploaded(self):
         with tempfile.TemporaryDirectory() as temp:
