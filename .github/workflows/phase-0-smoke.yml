@@ -1,0 +1,106 @@
+name: Phase 0 API smoke
+run-name: Phase 0 ${{ inputs.mode || 'offline-ci' }}
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Test mode (default is offline and needs no secrets)
+        type: choice
+        options: [dry-run, audioclear, openai]
+        default: dry-run
+      confirm:
+        description: Enter RUN_NIGHT_ROAD_01 only when authorizing a live API test
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'dry-run')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Run dependency-free offline tests and validate the fixture
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests -p 'test_*.py' -v
+          node --test tests/*.test.mjs
+          python3 scripts/audioclear-smoke.py --wav fixtures/night-road-01/night-road-01.mix.wav --reference fixtures/night-road-01/answer.events.json
+          node scripts/openai-smoke.mjs fixtures/night-road-01/answer.events.json
+
+  live:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner &&
+      (inputs.mode == 'audioclear' || inputs.mode == 'openai')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    permissions:
+      contents: read
+      actions: read
+    concurrency:
+      group: phase-0-provider-smoke
+      cancel-in-progress: false
+    steps:
+      - name: Verify explicit confirmation and reject duplicate dispatches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIRMATION: ${{ inputs.confirm }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$CONFIRMATION" = RUN_NIGHT_ROAD_01
+          [[ "$MODE" = audioclear || "$MODE" = openai ]]
+          # Fail closed if a previous live run exists for that provider, even if it failed.
+          # Match under this workflow only; never request logs or artifacts.
+          prior=$(gh api --paginate "/repos/$GITHUB_REPOSITORY/actions/workflows/phase-0-smoke.yml/runs?event=workflow_dispatch&branch=main&per_page=100" \
+            --jq '.workflow_runs[] | [.id, .run_number, .display_title] | @tsv')
+          if ! awk -F '\t' -v num="$GITHUB_RUN_NUMBER" -v title="Phase 0 $MODE" \
+            '$2 + 0 < num + 0 && $3 == title { duplicate=1 } END { exit duplicate }' <<<"$prior"; then
+            echo 'A previous live dispatch exists. Check its receipts; do not submit again.'
+            exit 1
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: inputs.mode == 'openai'
+        with:
+          node-version: '24'
+      - name: Submit the one approved AudioClear fixture
+        if: inputs.mode == 'audioclear'
+        env:
+          AUDIOCLEAR_API_KEY: ${{ secrets.AUDIOCLEAR_API_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p phase0-report
+          python3 scripts/audioclear-smoke.py --wav fixtures/night-road-01/night-road-01.mix.wav --reference fixtures/night-road-01/answer.events.json --live --confirm RUN_NIGHT_ROAD_01 --output phase0-report/transcribed.musicxml | tee phase0-report/audioclear.json
+      - name: Run the bounded OpenAI text-edit examples
+        if: inputs.mode == 'openai'
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p phase0-report
+          node scripts/openai-smoke.mjs fixtures/night-road-01/answer.events.json --live --confirm RUN_NIGHT_ROAD_01 | tee phase0-report/openai.json
+      - name: Keep the review artifacts briefly in this private repository
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: phase-0-${{ inputs.mode }}
+          path: phase0-report/
+          retention-days: 3
+          if-no-files-found: error
