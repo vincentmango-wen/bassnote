@@ -62,6 +62,14 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_RUN_ATTEMPT" = 1
+          if [[ "$MODE" == openai ]]; then
+            if [[ "$CONFIRMATION" != RUN_NIGHT_ROAD_01 ]]; then
+              echo 'OpenAI preflight blocked: confirmation must match the dispatch instructions exactly, with no extra whitespace.' >&2
+              exit 1
+            fi
+            # The owner-only gate after trusted checkout verifies the complete GitHub history.
+            exit 0
+          fi
           test "$CONFIRMATION" = RUN_NIGHT_ROAD_01
           [[ "$MODE" = audioclear || "$MODE" = openai ]]
           # Fail closed if a previous live run exists for that provider, even if it failed.
@@ -78,6 +86,13 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Verify one-time OpenAI recovery before any provider credentials
+        if: inputs.mode == 'openai'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIRMATION: ${{ inputs.confirm }}
+          MODE: ${{ inputs.mode }}
+        run: python3 scripts/phase0-openai-guard.py
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         if: inputs.mode == 'openai'
         with:
