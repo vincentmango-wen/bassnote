@@ -173,6 +173,55 @@ def parse_xml(xml):
     return node
 
 
+
+def notation_events(part):
+    """Project a narrow MusicXML subset onto the data shared by a bass staff and its TAB."""
+    def pattern(node):
+        ignored = {
+            "attributes": {"clef", "staff-details"},
+            "note": {"stem"},
+            "technical": {"string", "fret"},
+        }.get(node.tag, ())
+        children = tuple(pattern(x) for x in node if x.tag not in ignored)
+        children = tuple(x for x in children if x is not None)
+        if node.tag in ("notations", "technical") and not children and not (node.text or "").strip():
+            return None
+        return node.tag, tuple(sorted(node.attrib.items())), (node.text or "").strip(), children
+
+    measures = part.findall("measure")
+    supported = {"attributes", "note", "backup", "forward", "direction", "harmony"}
+    if not measures or any(child.tag not in supported for measure in measures for child in measure):
+        return None
+    return tuple(
+        (tuple(sorted(measure.attrib.items())),
+         tuple(pattern(child) for child in measure if child.tag not in ("direction", "harmony")))
+        for measure in measures
+    )
+
+
+def equivalent_standard_part(parts):
+    """Fail closed unless the two tracks are one confirmed, explicitly timed performance."""
+    if len(parts) != 2 or len({p.get("id") for p in parts if p.get("id")}) != 2:
+        return None
+    by_clef = {}
+    for part in parts:
+        signs = {x.text for x in part.findall("measure/attributes/clef/sign")}
+        if signs not in ({"F"}, {"TAB"}) or any(x.text != "1" for x in part.findall("measure/attributes/staves")):
+            return None
+        by_clef[next(iter(signs))] = part
+    if by_clef.keys() != {"F", "TAB"}:
+        return None
+    standard, tab = by_clef["F"], by_clef["TAB"]
+    if (tab.find("measure/direction") is not None or tab.find(".//sound") is not None
+            or not any(n.find("pitch") is not None and n.find("notations/technical/string") is not None
+                       and n.find("notations/technical/fret") is not None for n in tab.findall("measure/note"))):
+        return None
+    standard_events = notation_events(standard)
+    if standard_events is None or standard_events != notation_events(tab):
+        return None
+    _, _, basis = score_part_events(standard)
+    return standard if basis == "explicit_score_tempo" else None
+
 def bass_part(node, single_bass_output):
     part_ids = []
     for score_part in node.findall("part-list/score-part"):
@@ -190,13 +239,20 @@ def bass_part(node, single_bass_output):
     candidates = [part for part in parts if part.get("id") in part_ids]
     if not candidates and single_bass_output and len(parts) == 1:
         return parts[0]
+    if single_bass_output and len(parts) == len(candidates) == 2:
+        standard = equivalent_standard_part(candidates)
+        if standard is not None:
+            return standard
     if len(candidates) != 1:
         raise Stop("bass_part_not_unique")
     return candidates[0]
 
 
 def score_events(node, single_bass_output):
-    part = bass_part(node, single_bass_output)
+    return score_part_events(bass_part(node, single_bass_output))
+
+
+def score_part_events(part):
     cursor = measure_end = Fraction(0)
     prior_onset = None
     div = 1
