@@ -1,0 +1,21 @@
+name = "bassnote-b1-local-only"
+main = "entry.py"
+compatibility_date = "2026-12-19"
+compatibility_flags = ["python_workers"]
+workers_dev = false
+preview_urls = false
+send_metrics = false
+
+[vars]
+BASSNOTE_LOCAL_ONLY = "1"
+
+[dev]
+ip = "127.0.0.1"
+inspector_ip = "127.0.0.1"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "bassnote-b1-local"
+database_id = "00000000-0000-4000-8000-000000000001"
+remote = false
+migrations_dir = "migrations"
