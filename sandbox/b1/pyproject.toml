@@ -1,0 +1,8 @@
+[project]
+name = "bassnote-b1-local-only"
+version = "0.0.0"
+requires-python = ">=3.12"
+dependencies = ["workers-runtime-sdk==1.9.7"]
+
+[dependency-groups]
+dev = ["workers-py==1.17.10"]
