@@ -1,0 +1,79 @@
+name: Deploy B2 sandbox
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Enter DEPLOY_BASSNOTE_B2 after separate deployment approval.
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner &&
+      github.run_attempt == 1 &&
+      inputs.confirm == 'DEPLOY_BASSNOTE_B2'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    environment: bassnote-sandbox
+    concurrency:
+      group: bassnote-b2-sandbox
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Stage the fixed sandbox target without Cloudflare credentials
+        env:
+          BASSNOTE_SANDBOX_D1_ID: ${{ vars.BASSNOTE_SANDBOX_D1_ID }}
+          B2_ORIGIN: ${{ vars.B2_ORIGIN }}
+          B2_ACCESS_ISSUER: ${{ vars.B2_ACCESS_ISSUER }}
+          B2_ACCESS_AUD: ${{ vars.B2_ACCESS_AUD }}
+          B2_OWNER_EMAIL: ${{ secrets.B2_OWNER_EMAIL }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -m sandbox.b2.stage "$RUNNER_TEMP/b2" --target
+      - name: Prepare pinned tooling and dry-run without Cloudflare credentials
+        working-directory: ${{ runner.temp }}/b2
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+          UV_NO_PROGRESS: '1'
+        run: |
+          set -euo pipefail
+          npm install --no-save --no-package-lock --no-audit --no-fund wrangler@4.176.0
+          python3 -m venv "$RUNNER_TEMP/b2-tools"
+          "$RUNNER_TEMP/b2-tools/bin/pip" --disable-pip-version-check install 'uv==0.13.9'
+          "$RUNNER_TEMP/b2-tools/bin/uvx" --from workers-py==1.17.10 pywrangler sync
+          if ! ./node_modules/.bin/wrangler deploy --dry-run > "$RUNNER_TEMP/b2-dry.log" 2>&1; then
+            echo '::error::Closed B2 configuration did not pass Wrangler dry run.'
+            exit 1
+          fi
+      - name: Deploy only the existing sandbox Worker
+        working-directory: ${{ runner.temp }}/b2
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ && -n "$CLOUDFLARE_API_TOKEN" ]]
+          curl --fail --silent --show-error --max-time 15 \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/workers/bassnote-sandbox" \
+            | jq -e '.success == true and (.result.name == "bassnote-sandbox" or .result.id == "bassnote-sandbox")' >/dev/null
+          if ! ./node_modules/.bin/wrangler deploy > "$RUNNER_TEMP/b2-deploy.log" 2>&1; then
+            echo '::error::Deployment unconfirmed; inspect Cloudflare dashboard read-only before retrying.'
+            exit 1
+          fi
+          echo 'Existing sandbox updated; public ingress remains disabled in Wrangler.'
