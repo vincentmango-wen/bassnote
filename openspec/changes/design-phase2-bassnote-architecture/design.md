@@ -1,0 +1,20 @@
+## Context
+
+See the [approved Phase 1 decision and mocks](phase-1-decision.md). The owner approved the three decisions below on 2026-12-19 at 13:19 Asia/Taipei. No accounts, migrations, credentials, or tests with live providers are approved here.
+
+## Decisions
+
+1. **Cloudflare Workers Free and D1 first; no default audio retention.** A thin same-origin Worker serves UI and private API; D1 holds bounded index, score/revision metadata and task state. Render and edit in the browser where appropriate. Prefer manual import if quotas, payload size, or terms do not fit. No automatic upgrade. Managed Postgres/Auth or private object storage may be reconsidered separately; neither is required. No recording is retained by default. Any authorized transient path needs a separately approved deletion deadline, success/failure cleanup and review of provider-side retention. Do not send YouTube URLs to a transcription API.
+2. **Measurable loop target, not seamless audio.** At least 95% of measured loops jointly meet return confirmation ≤500 ms and absolute start offset ≤150 ms. Propose an observed engineering gate of at least 19/20 per supported practice speed (typically 0.75× and 1×), split into short blocks and reported separately. Use player readings for confirmation and position, not a claim about audible gaps. Record worst results, buffering, ads and timeouts; do not silently drop misses. Validate on independent iPad Safari networking with the Mac off and separately authorized short and representative longer material. Earlier LAN demo: 10/10 at 0.75×, 9/10 at 1× under these joint criteria (one loop 552 ms and 194 ms). Pooled 19/20 is not a pass at each speed or a reliability guarantee. Fall back to measure navigation or score-only use if unsupported.
+3. **One English, docs-only OpenSpec PR.** Archive neither phase and leave implementation tasks unchecked; merging a spec is not authorization for external side effects.
+
+## Proposed data, access and provider boundaries
+
+- Retain an immutable imported score and its provenance. Track recording versions distinctly. Fork an original-score revision stream and a four-string E–A–D–G revision stream; record the source revision and reasons for fingering/octave adjustments. Use stable event IDs, durations and technique confidence; do not invent pitch for dead notes. Use expected-revision checks to prevent cross-device overwrites. Export from score data, not a rendered page; re-import and check notation markers with an independent local reader before claiming interoperability.
+- Propose single-owner Google OIDC with verified issuer, audience, nonce, expiry, signature and enrolled subject; secure server session and server-side owner checks on every read, write and export. No public score URLs or client-side secrets. No identity or session resources in this PR.
+- Keep AudioClear a prototype for explicitly licensed independent audio and OpenAI Responses for bounded text-only edit suggestions. Do not send audio or full scores to the text provider. Mark uncertain techniques for review. Never apply an ambiguous or invalid diff; apply only on explicit confirmation; cancel and undo remain available. If a provider is unavailable, use manual import and editing.
+- Verify rights, quote, limits and remaining monthly budget before any proposed provider call. Reserve budget atomically per idempotency key, using the Asia/Taipei month, and reconcile actual usage before releasing or committing the reservation. Unknown submission or billing status permits read-only reconciliation, not resubmission. Keep account and application caps separate; never enable automatic top-up or paid fallback. Reject when any required input is unknown. Price figures in the proposal are historical planning estimates, not current quotes.
+
+## Verification approach
+
+Use offline fixtures and doubles first. Separate score integrity, provider behavior, and player measurements. Confirm deployability, OAuth and hosted quotas only in a later approved environment. Document the evidence and unverified states rather than inferring a live pass from mocks.
