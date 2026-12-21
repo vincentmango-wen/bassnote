@@ -7,9 +7,13 @@ The prototype SHALL accept supported MusicXML from the device, display provided 
 - **WHEN** the user opens supported MusicXML, or selects the bundled original or four-string sample
 - **THEN** the app displays the selected score locally and can export its exact bytes without modifying the other version.
 
+#### Scenario: Select the original filename on iPad
+- **WHEN** the user browses device files on iPad Safari
+- **THEN** the file picker does not apply a file-type filter that can hide an original .musicxml filename, and the same local size, filename, content and XML checks run before rendering.
+
 #### Scenario: Bad file or cancellation
 - **WHEN** a file is unsupported, corrupt, oversized, or canceled
-- **THEN** the app does not replace the previous score or suggest that anything was uploaded.
+- **THEN** the app does not replace the previous score or suggest that anything was uploaded. If a file is rejected, the existing error state gives .musicxml and .xml as the supported choices.
 
 ### Requirement: Report actual local offline readiness
 The prototype SHALL only claim that a score is available offline after it verifies both saved score bytes and a controlling complete offline app shell.
