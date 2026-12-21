@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<link rel="icon" href="data:,">
+<title>BassNote · MusicXML</title>
+<link rel="stylesheet" href="./style.css">
+<script defer src="./assets/alphaTab.min.js"></script>
+<script type="module" src="./app.js"></script>
+</head>
+<body>
+<header><strong>BassNote</strong><span class="badge" data-copy="prototype"></span>
+<label for="language" data-copy="language"></label><select id="language"><option value="zh-Hant">繁體中文</option><option value="ja">日本語</option><option value="en">English</option></select></header>
+<main>
+<aside class="panel"><h2 data-copy="library"></h2><p data-copy="private"></p><div id="saved"></div></aside>
+<section class="panel work">
+<h1 data-copy="heading"></h1><p data-copy="fileTip"></p>
+<div class="controls">
+<input id="file" type="file" accept=".xml,.musicxml" hidden>
+<button id="pick" class="primary" data-copy="choose"></button>
+<button id="sample" data-copy="sample"></button>
+<button id="cancel" data-copy="cancel" hidden></button>
+</div>
+<p id="status" role="status" aria-live="polite"></p>
+<p id="error" role="alert" hidden></p>
+<section id="reader" hidden>
+<p class="badge" id="offline" data-copy="notReady"></p>
+<h2 id="title"></h2>
+<div class="controls">
+<button id="original" aria-pressed="true" data-copy="original"></button><button id="four" aria-pressed="false" data-copy="four" hidden></button>
+</div>
+<div class="controls navigation">
+<label for="measure" data-copy="measure"></label><input id="measure" type="number" inputmode="numeric" min="1" value="1">
+<button id="jump" data-copy="jump"></button><button id="prev" data-copy="prev"></button><button id="next" data-copy="next"></button>
+</div>
+<p id="timing" role="status" aria-live="polite"></p>
+<div id="score" tabindex="0" role="region"></div>
+<div class="controls"><button id="backup" class="primary" data-copy="backup"></button><button id="save" data-copy="save"></button><button id="recheck" data-copy="recheck"></button></div>
+</section>
+</section>
+</main>
+<section id="sync" class="panel" hidden aria-labelledby="sync-heading">
+<h2 id="sync-heading" data-copy="simulation"></h2>
+<p class="badge" data-copy="simulated"></p>
+<div class="controls"><button id="sync-conflict" data-copy="simulateConflict"></button><button id="sync-retry" data-copy="simulateRetry"></button></div>
+<p id="sync-status" role="status" aria-live="polite" hidden></p>
+<div id="conflict-actions" class="controls" hidden>
+<button id="keep-local" data-copy="keepLocal"></button><button id="sync-backup" data-copy="backup"></button>
+</div>
+</section>
+</body>
+</html>
