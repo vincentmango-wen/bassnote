@@ -60,6 +60,36 @@ test('import renders actual four-string TAB and backup preserves BOM, line endin
   await page.locator('#file').dispatchEvent('cancel');
   assert.deepEqual(await download(page), bytes, 'cancel did not replace previous source');
 });
+test('the native file picker does not filter out unregistered MusicXML extensions', async t => {
+  const {page} = await open(t);
+  const chosen = page.waitForEvent('filechooser');
+  await page.locator('#pick').click();
+  const picker = await chosen;
+  assert.equal(await picker.element().getAttribute('accept'), null,
+    'iPadOS must not map .musicxml through an OS file-type filter');
+  const bytes = Buffer.from(longFixture(await readFile(sample, 'utf8')));
+  await picker.setFiles({name:'bassnote-long-208.musicxml', mimeType:'application/octet-stream', buffer:bytes});
+  await page.locator('#score[data-start="1"][data-total="208"] svg').first().waitFor({state:'visible'});
+  assert.deepEqual(await download(page), bytes);
+});
+
+test('an unrelated file shows import guidance without blanking or replacing the current score', async t => {
+  const {page} = await open(t);
+  await page.locator('#language').selectOption('en');
+  await page.locator('#sample').click();
+  await ready(page);
+  const original = await download(page);
+  const chosen = page.waitForEvent('filechooser');
+  await page.locator('#pick').click();
+  // Even valid MusicXML bytes under an unsupported filename must be rejected.
+  await (await chosen).setFiles({name:'unrelated.txt', mimeType:'text/plain', buffer:original});
+  const alert = page.locator('#error[role=alert]');
+  await alert.waitFor({state:'visible'});
+  assert.match(await alert.textContent(), /Choose a MusicXML file \(\.musicxml or \.xml\)/);
+  assert.equal(await page.locator('#score svg').first().isVisible(), true);
+  assert.deepEqual(await download(page), original);
+});
+
 test('bundled revision differs independently, and a 208-measure file jumps to the later TAB', async t => {
   const {page} = await open(t);
   const original = await readFile(sample);

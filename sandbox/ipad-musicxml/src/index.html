@@ -18,7 +18,8 @@
 <section class="panel work">
 <h1 data-copy="heading"></h1><p data-copy="fileTip"></p>
 <div class="controls">
-<input id="file" type="file" accept=".xml,.musicxml" hidden>
+<!-- iPadOS may gray out .musicxml if the native picker filters by file type. readScore validates the chosen file. -->
+<input id="file" type="file" hidden>
 <button id="pick" class="primary" data-copy="choose"></button>
 <button id="sample" data-copy="sample"></button>
 <button id="cancel" data-copy="cancel" hidden></button>

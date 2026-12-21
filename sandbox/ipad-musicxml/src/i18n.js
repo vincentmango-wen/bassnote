@@ -10,9 +10,9 @@ const simulator = {
   en:{simulation:'Sync simulation',simulated:'Simulated: not uploaded',simulateConflict:'Simulate a conflict',simulateRetry:'Simulate a retry',conflict:'Versions conflict. Your local score has not been overwritten.',replayed:'Retry recognized. No duplicate write.',keepLocal:'Keep local score',kept:'Local score kept. You can export a backup.'}
 };
 const values = {
-  'zh-Hant':['原型','語言','選譜','只在這台裝置處理，未上傳。','iPad 匯入 MusicXML','從「檔案」選擇已有 TAB 的 MusicXML。','選擇 MusicXML','試用內建假譜','取消','匯入中…','無法讀取或顯示此譜。原本的譜仍保留。','離線尚未驗證','原譜','四弦版','小節','跳到小節','上一段','下一段','匯出備份','貝斯 TAB'],
-  ja:['試作版','言語','楽譜を選ぶ','この端末内のみで処理します。未アップロード。','iPad で MusicXML を読み込む','「ファイル」から TAB 付きの MusicXML を選択。','MusicXML を選択','サンプルを試す','中止','読み込み中…','楽譜を読み込めません。元の楽譜は残っています。','オフライン未確認','原譜','4弦版','小節','小節へ移動','前へ','次へ','バックアップを出力','ベース TAB'],
-  en:['Prototype','Language','Choose a score','Processed on this device. Not uploaded.','Import MusicXML on iPad','Choose MusicXML with existing TAB from Files.','Choose MusicXML','Try the built-in sample','Cancel','Importing…','Could not read or render this score. Existing scores remain.','Offline not yet verified','Original','4-string','Measure','Jump to measure','Previous','Next','Export backup','Bass TAB']
+  'zh-Hant':['原型','語言','選譜','只在這台裝置處理，未上傳。','iPad 匯入 MusicXML','從「檔案」選擇已有 TAB 的 MusicXML。','選擇 MusicXML','試用內建假譜','取消','匯入中…','無法讀取或顯示此譜。請選擇 MusicXML 檔案（.musicxml 或 .xml）。原本的譜仍保留。','離線尚未驗證','原譜','四弦版','小節','跳到小節','上一段','下一段','匯出備份','貝斯 TAB'],
+  ja:['試作版','言語','楽譜を選ぶ','この端末内のみで処理します。未アップロード。','iPad で MusicXML を読み込む','「ファイル」から TAB 付きの MusicXML を選択。','MusicXML を選択','サンプルを試す','中止','読み込み中…','楽譜を読み込めません。MusicXML ファイル（.musicxml または .xml）を選択してください。元の楽譜は残っています。','オフライン未確認','原譜','4弦版','小節','小節へ移動','前へ','次へ','バックアップを出力','ベース TAB'],
+  en:['Prototype','Language','Choose a score','Processed on this device. Not uploaded.','Import MusicXML on iPad','Choose MusicXML with existing TAB from Files.','Choose MusicXML','Try the built-in sample','Cancel','Importing…','Could not read or render this score. Choose a MusicXML file (.musicxml or .xml). Existing scores remain.','Offline not yet verified','Original','4-string','Measure','Jump to measure','Previous','Next','Export backup','Bass TAB']
 };
 export const locale = (lang) => lang.startsWith('ja') ? 'ja' : lang.startsWith('en') ? 'en' : 'zh-Hant';
 export function copy(lang,key) { return values[lang]?.[columns.indexOf(key)] ?? offlineCopy[lang]?.[key] ?? simulator[lang]?.[key] ?? key; }
