@@ -11,7 +11,7 @@ export function readScore(buffer, name, alphaTab) {
       /^\s*<\?xml\b[^>]*encoding\s*=\s*['"](?!utf-8['"])[^'"]+/i.test(text)) throw new Error('unsupported XML declaration');
   // Strip only the standard external MusicXML DTD, before either parser.
   // Every other DTD/entity declaration is outside this bounded prototype.
-  const body = text.replace(/<!DOCTYPE\s+score-partwise\s+PUBLIC\s+(['"])-\/\/Recordare\/\/DTD MusicXML [1-4]\.0 Partwise\/\/EN\1\s+(['"])https?:\/\/www\.musicxml\.org\/dtds\/partwise\.dtd\2\s*>/i,'');
+  const body = text.replace(/<!DOCTYPE\s+score-partwise\s+PUBLIC\s+(['"])-\/\/Recordare\/\/DTD MusicXML (?:[1-4]\.0|3\.1) Partwise\/\/EN\1\s+(['"])https?:\/\/www\.musicxml\.org\/dtds\/partwise\.dtd\2\s*>/i,'');
   if (/<!DOCTYPE\b/i.test(body) || body.includes('\0')) throw new Error('unsupported DTD');
   const doc = new DOMParser().parseFromString(body,'application/xml');
   if (doc.documentElement.nodeName !== 'score-partwise' || doc.querySelector('parsererror')) throw new Error('not score-partwise');

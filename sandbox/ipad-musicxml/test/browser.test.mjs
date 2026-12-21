@@ -190,3 +190,39 @@ test('invalid external declarations and unsupported files leave the open score i
     assert.deepEqual(await download(page),original);
   }
 });
+
+test('standard MusicXML 3.1 Partwise imports offline and backs up the exact declaration and bytes', async t => {
+  const {ctx,page} = await open(t);
+  await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+  const requests=[];
+  ctx.on('request', r=>requests.push(r.url()));
+  await ctx.setOffline(true);
+  const priorReads=networkReads;
+  const xml=await readFile(sample,'utf8');
+  const body=xml.replace('<score-partwise version="4.0">','<score-partwise version="3.1">');
+  const declaration='<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">';
+  const bytes=Buffer.from('\ufeff' + body.replace('?>\n','?>\n'+declaration+'\n').replaceAll('\n','\r\n'));
+  await page.locator('#file').setInputFiles({name:'standard-31.musicxml',mimeType:'application/xml',buffer:bytes});
+  await ready(page);
+  assert.equal(await page.locator('#score').getAttribute('data-strings'),'4');
+  assert.equal(await page.locator('#score').getAttribute('data-first-note'),'4:0:4');
+  assert.deepEqual(await download(page),bytes);
+  const invalid=[
+    declaration.replace('3.1 Partwise','3.2 Partwise'),
+    declaration.replace('www.musicxml.org','example.invalid'),
+    declaration.replace('dtd">','dtd" []>'),
+    declaration.replace('dtd">','dtd" [<!ENTITY fixture "text">]>')
+  ];
+  for(const [i,bad] of invalid.entries()) {
+    // Clear the previous alert without changing the selected score.
+    await page.locator('#file').setInputFiles({name:'standard-31.musicxml',mimeType:'application/xml',buffer:bytes});
+    await page.locator('[role=alert]').waitFor({state:'hidden'});
+    await ready(page);
+    await page.locator('#file').setInputFiles({name:'unsupported-'+i+'.musicxml',mimeType:'application/xml',buffer:Buffer.from(body.replace('?>\n','?>\n'+bad+'\n'))});
+    await page.locator('[role=alert]').waitFor({state:'visible'});
+    assert.deepEqual(await download(page),bytes);
+  }
+  assert.deepEqual(requests.filter(url=>/^https?:/.test(url) && new URL(url).origin!==origin),[],
+    'local import/export did not request a DTD or any external asset');
+  assert.equal(networkReads,priorReads,'cached local assets did not reach the server');
+});

@@ -14,3 +14,6 @@
 Desktop verification and PR approval are separate from iPad acceptance.
 Physical iPad Air 5, trusted HTTPS setup, actual sync and deployment are not
 verified or authorized by these completed local implementation tasks.
+
+## PR #9 MusicXML 3.1 compatibility
+- [x] Add the standard MusicXML 3.1 Partwise public declaration regression, prove it fails before the change, and re-run it with networking disabled. Verify rendered TAB, byte-exact export, and rejection of an alternate DTD, an unknown version, an internal subset and an entity declaration.
