@@ -22,8 +22,21 @@ Replace the placeholder with the Mac Wi-Fi IP from **System Settings → Wi‑Fi
 
 - iPad Air 5, Safari non-private: record device/OS, viewport, first visible TAB and sample/long score. Five cold opens (close/reopen Safari tab first) and five warm imports each. Record median and maximum for each group. Short ≤1/2 s, long ≤3/5 s; no blank screen or unexpected tab reload in five long opens. The in-app timing is operation-to-render elapsed time, not CPU and not a guaranteed painted-frame timestamp.
 - Ten measure jumps on the long score, including the last measure: at least 9/10 ≤250 ms, no jump >500 ms. Verify the displayed TAB actually changes. Report incremental peak heap ≤150 MiB only if trustworthy Safari instrumentation is available; otherwise mark memory unverified.
-- Check bad file, cancel, both sample versions, and original export equality. Run conflict and retry on the page: **Simulated: not uploaded**, keep local, no duplicate simulated commit. Reloading resets the simulation.
-- Plain HTTP on a LAN IP is for import and viewing only. It cannot pass offline acceptance. Separately authorize trusted HTTPS before setup; use the final exact origin and re-import from On My iPad (HTTP storage does not transfer). Save a short score and the long score. After the app says Available offline, close Safari, turn off the Mac server and network, reopen the same URL, reopen Original and 4-string, verify visible TAB and a later measure, and export both. Pass three repetitions. If the shell or its fonts are missing, or site data was removed, mark offline unverified and recover from Files. Browser storage can be evicted; keep independent backups.
+- Check bad file, cancel, both sample versions, and original export equality. Run conflict and retry on the page: **模擬：未上傳**, keep local, no duplicate simulated commit. Reloading resets the simulation.
+- Plain HTTP on a LAN IP is for import and viewing only. It cannot pass offline acceptance. Separately authorize trusted HTTPS before setup; use the final exact origin and re-import from On My iPad (HTTP storage does not transfer). Save a short score and the long score. After the app says 離線可開啟, close Safari, turn off the Mac server and network, reopen the same URL, reopen Original and 4-string, verify visible TAB and a later measure, and export both. Pass three repetitions. If the shell or its fonts are missing, or site data was removed, mark offline unverified and recover from Files. Browser storage can be evicted; keep independent backups.
+
+## P1 candidate packaging (cloud, local only)
+
+The approved P1 UI is Traditional Chinese only; original filenames, titles and score bytes stay untouched. No publishing or provisioning occurs in these commands.
+
+```bash
+npm ci --ignore-scripts --no-audit --no-fund
+npm run build
+python3 tools/package-release.py dist /path/to/new-candidate-directory
+node tools/long-fixture.mjs > /path/to/bassnote-long-208.musicxml
+```
+
+The new directory contains a deterministic ZIP with only the 17 allowlisted distribution paths and a separate manifest recording MIME, byte length and SHA-256 for each path, plus the ZIP digest. An unknown/missing path, symlink or stale shell hash fails closed; never overwrite an existing candidate. The 208-measure synthetic original is outside the ZIP. Do not upload this candidate without separate authorization.
 
 ## Automated checks
 

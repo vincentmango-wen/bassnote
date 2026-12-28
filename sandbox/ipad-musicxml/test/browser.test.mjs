@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { join, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { test, before, after } from 'node:test';
 import { longFixture } from '../tools/long-fixture.mjs';
 import { chromium } from 'playwright-core';
 
 const sample = new URL('../../../fixtures/night-road-01/answer.musicxml', import.meta.url);
-let browser, server, origin, networkReads=0;
+let browser, server, origin, networkReads=0, releaseOverride;
 before(async () => {
   const b = spawnSync(process.execPath, ['build.mjs'], {encoding:'utf8'});
   assert.equal(b.status, 0, b.stderr);
@@ -18,7 +21,8 @@ before(async () => {
     const types = {html:'text/html', js:'text/javascript', css:'text/css', musicxml:'application/xml', json:'application/json', woff2:'font/woff2', woff:'font/woff'};
     try {
       res.setHeader('Content-Type', types[name.split('.').at(-1)] ?? 'application/octet-stream');
-      res.end(await readFile(new URL('../dist' + name, import.meta.url)));
+      res.setHeader('Cache-Control','no-store');
+      res.end(releaseOverride?.get(name.slice(1)) ?? await readFile(new URL('../dist' + name, import.meta.url)));
     } catch { res.statusCode=404; res.end(); }
   });
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
@@ -27,8 +31,8 @@ before(async () => {
   browser = await chromium.launch({executablePath, args:['--disable-dev-shm-usage']});
 });
 after(async () => { await browser?.close(); await new Promise(resolve => server ? server.close(resolve) : resolve()); });
-async function open(t) {
-  const ctx = await browser.newContext({viewport:{width:810,height:1080}, acceptDownloads:true});
+async function open(t, locale='zh-TW') {
+  const ctx = await browser.newContext({locale,viewport:{width:810,height:1080}, acceptDownloads:true});
   t.after(() => ctx.close());
   const page = await ctx.newPage();
   page.setDefaultTimeout(5000);
@@ -75,7 +79,6 @@ test('the native file picker does not filter out unregistered MusicXML extension
 
 test('an unrelated file shows import guidance without blanking or replacing the current score', async t => {
   const {page} = await open(t);
-  await page.locator('#language').selectOption('en');
   await page.locator('#sample').click();
   await ready(page);
   const original = await download(page);
@@ -85,7 +88,7 @@ test('an unrelated file shows import guidance without blanking or replacing the 
   await (await chosen).setFiles({name:'unrelated.txt', mimeType:'text/plain', buffer:original});
   const alert = page.locator('#error[role=alert]');
   await alert.waitFor({state:'visible'});
-  assert.match(await alert.textContent(), /Choose a MusicXML file \(\.musicxml or \.xml\)/);
+  assert.match(await alert.textContent(), /請選擇 MusicXML 檔案（\.musicxml 或 \.xml）。原本的譜仍保留。/);
   assert.equal(await page.locator('#score svg').first().isVisible(), true);
   assert.deepEqual(await download(page), original);
 });
@@ -190,19 +193,52 @@ test('conflict and retry exercise sends no data and keeps original bytes', async
   assert.deepEqual(await download(page),await readFile(sample));
 });
 
-test('the three approved locales fit portrait and landscape and keep sync marked simulated', async t => {
-  const {page} = await open(t);
-  await page.locator('#sample').click();
-  await ready(page);
-  for(const viewport of [{width:390,height:844},{width:1180,height:820}]) {
-    await page.setViewportSize(viewport);
-    for(const [lang,label] of [['zh-Hant','模擬：未上傳'],['ja','模擬：送信なし'],['en','Simulated: not uploaded']]) {
-      await page.locator('#language').selectOption(lang);
-      assert.equal(await page.locator('html').getAttribute('lang'),lang);
-      assert.equal(await page.locator('[data-copy=simulated]').textContent(),label);
+test('Traditional Chinese UI is fixed across locale preferences and phone/iPad/desktop widths', async t => {
+  for(const locale of ['zh-TW','ja-JP','en-US']) {
+    const {page}=await open(t,locale);
+    await page.locator('#sample').click();
+    await ready(page);
+    await page.locator('#sync-conflict').click();
+    for(const viewport of [{width:320,height:700},{width:390,height:844},{width:820,height:1180},{width:1180,height:820},{width:1200,height:900}]) {
+      await page.setViewportSize(viewport);
+      assert.equal(await page.locator('html').getAttribute('lang'),'zh-Hant');
+      assert.equal(await page.locator('#language, label[for=language], select').count(),0);
+      assert.equal(await page.locator('[data-copy=simulated]').textContent(),'模擬：未上傳');
+      assert.equal(await page.locator('#pick').textContent(),'選擇 MusicXML');
+      assert.equal(await page.locator('#score').getAttribute('aria-label'),'貝斯 TAB');
+      assert.equal(await page.locator('#sync-status').getAttribute('aria-live'),'polite');
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+      assert.equal(await page.locator('button:visible, input[type=number]:visible').evaluateAll(nodes=>nodes.every(n=>n.getBoundingClientRect().height>=44)),true);
+      await page.locator('#pick').focus();
+      await page.keyboard.press('Tab');
+      assert.equal(await page.evaluate(()=>document.activeElement.id),'sample');
+      await page.keyboard.press('Tab');
+      assert.equal(await page.evaluate(()=>document.activeElement.id),'original');
+      assert.equal(await page.locator('#original').evaluate(el=>el.matches(':focus-visible')),true);
     }
   }
+});
+test('the saved 208-measure original reopens offline without inventing a revision', async t=>{
+  const {ctx,page}=await open(t,'en-US');
+  const bytes=Buffer.from(longFixture(await readFile(sample,'utf8')));
+  await page.locator('#file').setInputFiles({name:'長譜-208.musicxml',mimeType:'application/xml',buffer:bytes});
+  await page.locator('#score[data-total="208"] svg').first().waitFor();
+  await page.locator('#save').click();
+  await page.locator('#offline[data-state="ready"]').waitFor();
+  assert.equal(await page.locator('#offline').textContent(),'離線可開啟');
+  const priorReads=networkReads;
+  await ctx.setOffline(true);
+  await page.close();
+  const again=await ctx.newPage();
+  await again.goto(origin);
+  await again.getByRole('button',{name:'長譜-208.musicxml'}).click();
+  await again.locator('#score[data-total="208"] svg').first().waitFor();
+  assert.equal(await again.locator('#four').isVisible(),false);
+  await again.locator('#measure').fill('208');
+  await again.locator('#jump').click();
+  await again.locator('#score[data-start="208"] svg').first().waitFor();
+  assert.deepEqual(await download(again),bytes);
+  assert.equal(networkReads,priorReads);
 });
 
 test('invalid external declarations and unsupported files leave the open score intact', async t => {
@@ -255,4 +291,84 @@ test('standard MusicXML 3.1 Partwise imports offline and backs up the exact decl
   assert.deepEqual(requests.filter(url=>/^https?:/.test(url) && new URL(url).origin!==origin),[],
     'local import/export did not request a DTD or any external asset');
   assert.equal(networkReads,priorReads,'cached local assets did not reach the server');
+});
+
+test('a corrupt candidate does not activate; complete B and restored A reopen saved bytes on the same origin', async t => {
+  const {ctx,page}=await open(t);
+  const sha=b=>createHash('sha256').update(b).digest('hex');
+  const root=fileURLToPath(new URL('../dist/',import.meta.url));
+  const names=(await readdir(root,{recursive:true,withFileTypes:true})).filter(e=>e.isFile())
+    .map(e=>relative(root,join(e.parentPath,e.name)).split(sep).join('/')).sort();
+  const a=new Map(await Promise.all(names.map(async n=>[n,await readFile(join(root,n))])));
+  const aShell=a.get('shell.js').toString();
+  const versionOf=body=>body.match(/VERSION="([a-f0-9]+)"/)[1];
+  const versionA=versionOf(aShell);
+  const b=new Map(a);
+  b.set('style.css',Buffer.concat([a.get('style.css'),Buffer.from('\n/* synthetic B release */\n')]));
+  const hashes=Object.fromEntries(names.filter(n=>n!=='shell.js').map(n=>[n,sha(b.get(n))]));
+  const versionB=sha(JSON.stringify(hashes)).slice(0,24);
+  const assets=Object.fromEntries(Object.entries(hashes).filter(([n])=>n!=='sw.js'&&!n.endsWith('.txt')));
+  b.set('shell.js',Buffer.from('export const VERSION='+JSON.stringify(versionB)+';\nexport const ASSETS='+JSON.stringify(assets)+';\n'));
+  const broken=new Map(b);
+  broken.set('style.css',Buffer.from('corrupt bytes'));
+  t.after(()=>{releaseOverride=undefined;});
+  await page.locator('#sample').click(); await ready(page);
+  await page.locator('#save').click();
+  await page.locator('#offline[data-state="ready"]').waitFor();
+  const original=await download(page);
+  const cacheKey=v=>'bassnote-ipad-shell-%2F:'+v;
+  const checkCache=async(p,v)=>p.evaluate(async key=>(await caches.keys()).filter(k=>k.startsWith('bassnote-ipad-shell-')).join()===key,cacheKey(v));
+  assert.equal(await checkCache(page,versionA),true);
+  releaseOverride=broken;
+  // Observe the attempted candidate installation go redundant; no cache eviction.
+  await page.evaluate(async()=>{
+    const registration=await navigator.serviceWorker.getRegistration();
+    const failed=new Promise((resolve,reject)=>{
+      const timeout=setTimeout(()=>reject(Error('candidate install not observed')),10000);
+      registration.addEventListener('updatefound',()=>{
+        const worker=registration.installing;
+        worker.addEventListener('statechange',()=>{if(worker.state==='redundant'){clearTimeout(timeout);resolve();}});
+      },{once:true});
+    });
+    await registration.update(); await failed;
+  });
+  assert.equal(await checkCache(page,versionA),true);
+  assert.deepEqual(await download(page),original);
+  // A fresh valid B install uses changed bytes distinct from A; wait for normal
+  // activation by closing all old clients, not skipWaiting or storage deletion.
+  const switchRelease=async(p,map,version)=>{
+    releaseOverride=map;
+    await p.evaluate(async()=>{
+      const registration=await navigator.serviceWorker.getRegistration();
+      const installed=new Promise((resolve,reject)=>{
+        const timeout=setTimeout(()=>reject(Error('candidate install not observed')),10000);
+        registration.addEventListener('updatefound',()=>{
+          const worker=registration.installing;
+          worker.addEventListener('statechange',()=>{
+            if(worker.state==='installed'||worker.state==='activated'){clearTimeout(timeout);resolve();}
+            if(worker.state==='redundant'){clearTimeout(timeout);reject(Error('candidate rejected'));}
+          });
+        },{once:true});
+      });
+      await registration.update();await installed;
+    });
+    await p.close();
+    const next=await ctx.newPage();
+    await next.goto(origin);
+    await next.waitForFunction(async key=>Boolean(navigator.serviceWorker.controller)&&(await caches.keys()).filter(k=>k.startsWith('bassnote-ipad-shell-')).join()===key,cacheKey(version));
+    await next.reload();
+    await next.locator('#saved button').first().click();await ready(next);
+    await next.locator('#offline[data-state="ready"]').waitFor();
+    assert.deepEqual(await download(next),original);
+    return next;
+  };
+  const pageB=await switchRelease(page,b,versionB);
+  const pageA=await switchRelease(pageB,a,versionA);
+  await ctx.setOffline(true);
+  const reads=networkReads;
+  await pageA.reload();
+  await pageA.locator('#saved button').first().click();await ready(pageA);
+  await pageA.locator('#offline[data-state="ready"]').waitFor();
+  assert.deepEqual(await download(pageA),original);
+  assert.equal(networkReads,reads);
 });

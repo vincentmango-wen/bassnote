@@ -1,18 +1,15 @@
 import {readScore, MAX_INPUT_BYTES} from './musicxml.js';
-import {copy, locale} from './i18n.js';
+import {copy} from './i18n.js';
 import {supported,installShell,listSaved,loadSaved,saveScore,readiness} from "./storage.js";
 import {exercise} from './sync.js';
 const $ = (id) => document.getElementById(id);
 const alphaTab = globalThis.alphaTab;
 const PAGE = 12;
-let lang = locale(navigator.language);
 let offlineCheck=0, writing=false, records=[];
 let selection, branch = 'original', view, start = 1, request = 0, pending = false, status = '';
-const t = (key) => copy(lang,key);
+const t = copy;
 const selected = () => selection?.[branch];
 function translate() {
-  document.documentElement.lang=lang;
-  $('language').value=lang;
   for(const el of document.querySelectorAll('[data-copy]')) el.textContent=t(el.dataset.copy);
   showLibrary();
   $('status').textContent=status ? t(status) : '';
@@ -139,7 +136,6 @@ function backup() {
   setTimeout(()=>URL.revokeObjectURL(u),2000);
 }
 $('backup').addEventListener('click',backup);
-$('language').addEventListener('change',()=>{lang=locale($('language').value);translate();});
 function offlineState(name) {
   $('offline').dataset.state=name;
   $('offline').dataset.copy=name;
