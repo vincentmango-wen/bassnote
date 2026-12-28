@@ -5,7 +5,7 @@
 
 ## 2. Separately approved provision and delivery
 
-- [ ] P1-2 Separately authorized owner MFA Tokyo setup dedicated empty bucket/OAC/disabled distribution/only included Free ACL where applicable; policy, region, config, plan readback. No existing resources touched.
+- [x] P1-2 Separately authorized owner MFA setup and readback completed: dedicated empty Taipei (`ap-east-2`) private S3 bucket, retained dedicated OAC, Deployed/Disabled CloudFront distribution, ACTIVE Flat-rate Free plan with included dedicated WAF; exact policy, region, config and plan verified. The original empty Tokyo bucket was removed after separate owner approval. No upload, enablement or unrelated resource changes. Tokyo CloudShell was an execution location only; regional operations explicitly targeted the respective approved bucket region.
 - [ ] P1-3 Separately approve immutable upload, then enable; exact CDN HTTPS hash/MIME/root/S3 negative/unknown path checks after Deployed. Stop on anomalies, predefined rollback separately approved.
 
 ## 3. Physical acceptance and recovery
@@ -13,7 +13,7 @@
 - [ ] P1-4 Owner-authorized actual iPad short+208, source hashes, 3/3 offline, cold/warm/jump measurements, storage failure, same-origin SW update and rollback. Record tested/unverified; no desktop substitution.
 - [ ] P1-5 Cost and account-plan readback. Before approved cleanup export local backups, disable/Deployed, cancel plan where present, remove distribution/OAC/isolated ACL, clear exact app bucket objects and versions, delete and read back. P2 retains P1 origin if going forward. No B2/Cloudflare/Lab change. Baseline sync/archive separately reviewed.
 
-P1-0 is read-only evidence, not completed implementation. All other tasks remain unchecked. P2 requires its own OpenSpec change. The owner only authorized this four-artifact documentation PR; no merge or runtime actions.
+P1-0 is read-only evidence, not completed implementation. P1-1 local implementation and P1-2 provisioning/readback have completed under separate approvals; P1-3 through P1-5 remain unchecked. P2 requires its own OpenSpec change and uses Taipei as the planned main resource region. P3 compute/model regional selection remains separately reviewed. The owner authorized only this two-file documentation update; PR merge, upload, enablement, deployment and subsequent runtime actions require separate approval.
 
 ### P1-1 local candidate review (2026-12-28)
 
@@ -24,3 +24,15 @@ RED: the locale regression failed on the existing selector; the release success 
 ### P1-1 browser revalidation (2026-12-28)
 
 Owner separately approved revalidation with an available Chromium executable. Used an isolated, pinned test-only Chromium 158.0.8127.0 (package @sparticuz/chromium@158.0.1, not the unavailable Playwright-pinned 161 build); no project dependency or lockfile changes. On the identical application and test bytes at local candidate 645c267, `CHROMIUM_PATH=/tmp/chromium npm test` completed: 18 PASS, 0 fail, 0 skip (13 real Chromium loopback tests, 5 Node). Browser checks include Chinese-only locale preferences and 5 viewports, visible keyboard focus, both score branches, 208-measure original offline reopen and exact backup, missing fonts/record, quota, corrupt update and A/B/A rollback on the same origin. Repacked dist ZIP and manifest compare byte-exact against the previously fixed candidate; physical Safari and AWS/CDN are not verified and remain separate gates. P1-1 local acceptance complete; PR, AWS resources, upload, deployment and other gates await separate authorization.
+
+### P1-2 Taipei region and provisioning readback (2026-12-28)
+
+After the original Tokyo provisioning (initial empty private bucket and dedicated, disabled CloudFront/OAC/Free subscription with included WAF), the owner approved Taipei (`ap-east-2`) as the main resource region. The approved sequence was executed manually by the owner with MFA: create a new empty private Taipei bucket, change only the existing distribution's S3 origin domain to its Taipei REST endpoint under an ETag condition, set the narrow bucket policy, and verify before cleanup. CloudShell in Tokyo was an execution location; regional requests explicitly targeted the appropriate approved bucket region. The owner separately authorized deletion of only the original empty Tokyo bucket after read-only checks showed no objects, versions, delete markers, multipart uploads, policy or CloudFront origin references. Final readback confirmed its absence, leaving the Taipei bucket retained; no unrelated resource was changed.
+
+Independent readback confirmed the following P1-2 acceptance evidence:
+
+- Taipei bucket: empty (zero objects), all four Block Public Access settings ON, SSE-S3 (AES256), BucketOwnerEnforced, intended project/phase tags. Exact nonpublic bucket policy allows only the CloudFront service principal `s3:GetObject` on `releases/*` with the dedicated distribution's exact `AWS:SourceArn`.
+- CloudFront: retained existing distribution and OAC with always-sign SigV4; one regular regional S3 REST origin in Taipei, unchanged immutable release prefix, HTTPS-only, GET/HEAD, default root `index.html`, managed CachingDisabled (minimum/default/maximum TTL 0), no custom error fallback, aliases or access logging. Default CloudFront certificate reports MinimumProtocolVersion TLSv1 (known restriction of the AWS-issued hostname). Distribution is Deployed and Disabled.
+- Plan: the second of three Flat-rate Free-plan slots is ACTIVE with the exact retained distribution and included dedicated WAF, not an unrelated or shared ACL. No paid upgrade, new certificate, DNS change or other resource change was authorized.
+
+P1-2 provisioning/readback is complete. No ZIP or user data was uploaded; the endpoint was never enabled or deployed for delivery. Actual invoice, served HTTPS bytes/MIME, negative direct access, unknown-path response, physical Safari and service-worker online/offline acceptance have not yet been verified. P1-3 immutable upload and enablement and the remaining acceptance/cleanup gates still require separate owner approval. No private infrastructure identifiers or account details are recorded here. Cloudflare, B2, and AWS Lab remain unchanged.
