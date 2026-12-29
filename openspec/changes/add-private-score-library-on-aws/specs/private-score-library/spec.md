@@ -53,7 +53,7 @@ The API SHALL authorize exact committed active revision downloads with short-liv
 - **THEN** retain prior usable score and draft, report failure, and never claim offline readiness or completed sync.
 
 ### Requirement: Explicit sync and recoverable local storage
-The app SHALL preserve D-readable v1 rows and use additive sidecar storage for cloud version mapping and durable pending intent, stage verified downloads, and only upload on an explicit owner action.
+The app SHALL recover a lost begin response through authenticated status using the original pending opId, fence only a confirmed matching reservation after explicit confirmation, and preserve the same intent when no operation is found. The app SHALL preserve D-readable v1 rows and use additive sidecar storage for cloud version mapping and durable pending intent, stage verified downloads, and only upload on an explicit owner action.
 
 #### Scenario: Upgrade, rollback and offline retry
 - **WHEN** P2 is installed over D, goes offline during an operation, or the site rolls back to D and later returns to P2

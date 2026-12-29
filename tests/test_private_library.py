@@ -168,6 +168,16 @@ class PrivateLibraryTests(unittest.TestCase):
   self.expect_error(409,lambda:self.svc.commit(u["uploadId"],r["opId"],v))
   self.assertEqual(self.repo.get("QUOTA")["reserved"],0)
   self.assertEqual(self.svc.list_scores()["items"],[])
+ def test_pending_status_recovers_lost_begin_response_without_credentials_or_mutation(self):
+  r=self.req()
+  self.expect_error(404,lambda:self.svc.op_status(r["opId"]))
+  u=self.svc.begin(r);q=self.repo.get("QUOTA")
+  self.now+=301
+  self.expect_error(409,lambda:self.svc.begin(r))
+  self.assertEqual(self.svc.op_status(r["opId"]),{"state":"pending","receipt":None,"uploadId":u["uploadId"],"expiresAt":u["expiresAt"]})
+  self.assertEqual(self.repo.get("QUOTA"),q)
+  self.assertEqual(self.svc.abandon_upload(r["opId"],u["uploadId"])["state"],"abandoned")
+  self.assertEqual(self.repo.get("QUOTA"),q)
  def test_abandon_fences_commit_and_retains_staging_until_grace(self):
   r=self.req();u,v=self.upload(r,commit=False)
   q=self.repo.get("QUOTA")

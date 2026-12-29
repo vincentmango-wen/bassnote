@@ -179,6 +179,9 @@ class Library:
         x=self.op(op)
         if not x:fail(404,"operation-not-found")
         status={"state":x["state"],"receipt":x.get("receipt")}
+        if x["state"]=="pending" and x.get("uploadId"):
+            # Recover a lost begin response without returning a signed policy.
+            status.update(uploadId=x["uploadId"],expiresAt=x["expiresAt"])
         if x["state"]=="rejected":
             status["rejection"]=x.get("rejection",{"code":x.get("reason")})
         if x["state"]=="abandoned":

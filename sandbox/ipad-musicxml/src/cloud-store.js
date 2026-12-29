@@ -53,7 +53,7 @@ export class CloudStore{
  async pinStage(id,version){return change(draftId(id),['stage-unknown'],{state:'committing',pinnedVersionId:version})}
  async stopStage(id,status){
   if(!['abandoned','expired'].includes(status.state))throw fail('unconfirmed-terminal');
-  return change(draftId(id),['stage-unknown','stage-retry','committing'],{state:'abandoned',terminalState:status.state,cleanupAfter:status.cleanupAfter??null})
+  return change(draftId(id),['pending','stage-unknown','stage-retry','committing'],{state:'abandoned',terminalState:status.state,cleanupAfter:status.cleanupAfter??null})
  }
  async restartDraft(id,opId,manual){
   if(manual!==true||typeof opId!=='string'||opId===id)throw fail('manual-confirmation-required');
@@ -127,13 +127,23 @@ async function applyOperationStatus(store,id,status){
 export async function reconcileStage(store,api,id,manual,stop=false){
  if(manual!==true)throw fail('manual-confirmation-required');
  const d=await store.getDraft(id);
- if(!d||!['stage-unknown','stage-retry'].includes(d.state)||!d.uploadId)throw fail('unexpected-draft-state');
+ if(!d||!['pending','stage-unknown','stage-retry'].includes(d.state)||(d.state!=='pending'&&!d.uploadId))throw fail('unexpected-draft-state');
  // First read: no upload, commit or new operation. A lost stop response can
  // be reconciled by repeating the read without repeating the write.
  const path='/api/operations/'+encodeURIComponent(id);
- const status=await api.request(path);
- if(status.state!=='pending'||stop!==true)return applyOperationStatus(store,id,status);
- const fenced=await api.request(path+'/abandon','POST',{uploadId:d.uploadId});
+ let status;
+ try{status=await api.request(path)}
+ catch(e){
+  // No reservation seen at this instant is not proof of a terminal op.
+  // Keep the same frozen intent; another tab could be beginning it.
+  if(d.state==='pending'&&!d.uploadId&&e.status===404&&e.code==='operation-not-found')return {state:'not-started'};
+  throw e;
+ }
+ if(status.state!=='pending')return applyOperationStatus(store,id,status);
+ const uploadId=status.uploadId;
+ if(typeof uploadId!=='string'||!uploadId||(d.uploadId&&d.uploadId!==uploadId))throw fail('invalid-upload-id');
+ if(stop!==true)return applyOperationStatus(store,id,status);
+ const fenced=await api.request(path+'/abandon','POST',{uploadId});
  if(fenced.state==='pending')throw fail('unconfirmed-terminal');
  return applyOperationStatus(store,id,fenced);
 }

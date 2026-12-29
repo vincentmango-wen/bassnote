@@ -84,8 +84,8 @@ async function renderSelection(sel){
  for(const d of drafts.filter(x=>row&&x.localId===row.id&&!['committed','restarted'].includes(x.state))){
   const e=node('div',undefined,'version');e.append(node('strong',branchName(d.request.branch)+' · '+({'pending':'待同步','conflict':'衝突','committing':'提交結果待確認','stage-unknown':'上傳結果待確認，請先核對','stage-retry':'暫存拒絕 · 可手動重試','abandoned':'已停止此同步 · 本機草稿保留'}[d.state]??'草稿')),node('p',d.request.filename+' · '+d.request.sha256.slice(0,12)+'…'));
   if(d.state==='conflict')e.append(button('查看衝突',()=>openConflict(d)));
-  else if(['stage-unknown','stage-retry'].includes(d.state)){
-   if(d.state==='stage-retry')e.append(button('手動同步',()=>confirmAction('確認重試','使用同一操作及已保存草稿，只在明確遭拒後重試。',null,()=>sendDraft(d.opId)),!canSend()));
+  else if(['pending','stage-unknown','stage-retry'].includes(d.state)){
+   if(['pending','stage-retry'].includes(d.state))e.append(button('手動同步',()=>confirmAction('確認同步','使用同一操作及已保存草稿，不會建立另一筆雲端操作。',null,()=>sendDraft(d.opId)),!canSend()));
    e.append(button('核對上傳結果',()=>void reconcileUpload(d.opId,false),!canSend()),
     button('停止此同步',()=>confirmAction('停止此同步','封存這次雲端操作；如已提交則核對收據。本機草稿不刪除，暫存保留至核准清理期限。',null,()=>reconcileUpload(d.opId,true)),!canSend()),
     button('匯出保留草稿',()=>saveFile(d.bytes,d.request.filename)));
@@ -122,6 +122,7 @@ async function reconcileUpload(id,stop){
   const result=await reconcileStage(store,api,id,true,stop);
   if(result.state==='committed')message='已取得提交收據，正在核對雲端版本。';
   else if(result.state==='abandoned')message='已確認同步終止；原草稿與暫存清理期限保留。';
+  else if(result.state==='not-started')message='目前未查到雲端操作；保留同一草稿，可手動同步。';
   else message='上傳結果仍未確認；不會重送。';
  }catch(e){message=uiError(e);error=true;const d=await store.getDraft(id);if(d?.state==='conflict')openConflict(d)}
  finally{busy=false;await refresh({readCloud:true});status(message,error)}

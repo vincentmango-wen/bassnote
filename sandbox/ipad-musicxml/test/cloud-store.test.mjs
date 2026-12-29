@@ -104,7 +104,7 @@ test('unknown stage can be read, explicitly fenced and restarted from frozen byt
   const store=new CloudStore(),op=crypto.randomUUID(),newOp=crypto.randomUUID(),localId=await saveScore({original:{name:'one.musicxml',source:new Uint8Array([1,2,3])},four:{name:'four.musicxml',source:new Uint8Array([4,5])}});
   await store.park(localId,'original',{opId:op,mode:'new',songId:crypto.randomUUID(),recordingId:crypto.randomUUID(),songTitle:'one',recordingLabel:'take',expectedRevision:null});
   let begins=0,sends=0,reads=0,stops=0,terminal=false;
-  const api={request:async(path,method,body)=>{if(path==='/api/uploads'){begins++;return {uploadId:'up'}}if(path.endsWith('/abandon')){if(body.uploadId!=='up')throw Error('bad upload');stops++;terminal=true;throw Error('stop response lost')}if(path==='/api/operations/'+op){reads++;return {state:terminal?'abandoned':'pending',receipt:null,cleanupAfter:99}}throw Error('unexpected write')},upload:async()=>{sends++;throw Error('lost')}};
+  const api={request:async(path,method,body)=>{if(path==='/api/uploads'){begins++;return {uploadId:'up'}}if(path.endsWith('/abandon')){if(body.uploadId!=='up')throw Error('bad upload');stops++;terminal=true;throw Error('stop response lost')}if(path==='/api/operations/'+op){reads++;return {state:terminal?'abandoned':'pending',receipt:null,uploadId:'up',cleanupAfter:99}}throw Error('unexpected write')},upload:async()=>{sends++;throw Error('lost')}};
   await syncDraft(store,api,op,true).catch(()=>{});const first=(await store.getDraft(op)).state;
   await syncDraft(store,api,op,true).catch(()=>{});
   const available=typeof reconcileStage==='function';
@@ -131,5 +131,30 @@ test('read-only unknown-stage reconciliation accepts a verified committed receip
   await syncDraft(store,api,op,true).catch(()=>{});await reconcileStage(store,api,op,true,true);
   return {state:(await store.getDraft(op)).state,reads,writes,sends,links:(await store.links()).length};
  });assert.deepEqual(r,{state:'committed',reads:1,writes:1,sends:1,links:1});
+ }finally{await ctx.close()}
+});
+
+test('lost begin response recovers exact reserved upload, fences once and restarts frozen draft',async()=>{
+ const ctx=await browser.newContext();try{const page=await ctx.newPage();await page.goto(base);
+ const r=await page.evaluate(async()=>{
+  const {saveScore}=await import('/storage.js'),{CloudStore,syncDraft,reconcileStage}=await import('/cloud-store.js'),{ApiError}=await import('/cloud-api.js');
+  const store=new CloudStore(),op=crypto.randomUUID(),newOp=crypto.randomUUID(),localId=await saveScore({original:{name:'one.musicxml',source:new Uint8Array([1,2,3])},four:{name:'four.musicxml',source:new Uint8Array([4,5])}});
+  await store.park(localId,'original',{opId:op,mode:'new',songId:crypto.randomUUID(),recordingId:crypto.randomUUID(),songTitle:'one',recordingLabel:'take',expectedRevision:null});
+  let reserved=false,terminal=false,reads=0,begins=0,stops=0,sends=0;
+  const api={request:async(path,method,body)=>{
+   if(path==='/api/uploads'){begins++;if(body.opId!==op)throw Error('changed op');if(reserved)throw new ApiError(409,'operation-terminal-or-expired');reserved=true;throw Error('lost begin response')}
+   if(path==='/api/operations/'+op){reads++;if(!reserved)throw new ApiError(404,'operation-not-found');return terminal?{state:'abandoned',receipt:null,cleanupAfter:99}:{state:'pending',receipt:null,uploadId:'reserved-id',expiresAt:1}}
+   if(path.endsWith('/abandon')){if(body.uploadId!=='reserved-id')throw Error('bad upload');stops++;terminal=true;throw Error('lost stop response')}
+   throw Error('unexpected request')
+  },upload:async()=>{sends++;throw Error('unexpected upload')}};
+  const absent=await reconcileStage(store,api,op,true,true);
+  await syncDraft(store,api,op,true).catch(()=>{});await syncDraft(store,api,op,true).catch(()=>{});
+  const before=await store.getDraft(op);
+  const checked=await reconcileStage(store,api,op,true,false);
+  await reconcileStage(store,api,op,true,true).catch(()=>{});
+  const fixed=await reconcileStage(store,api,op,true,false);
+  const fresh=await store.restartDraft(op,newOp,true);
+  return {absent:absent.state,before:before.state,noUploadId:!before.uploadId,checked:checked.state,fixed:fixed.state,old:(await store.getDraft(op)).state,newState:fresh.state,bytes:[...fresh.bytes],four:[...fresh.fourSnapshot.bytes],reads,begins,stops,sends};
+ });assert.deepEqual(r,{absent:'not-started',before:'pending',noUploadId:true,checked:'pending',fixed:'abandoned',old:'restarted',newState:'pending',bytes:[1,2,3],four:[4,5],reads:4,begins:2,stops:1,sends:0});
  }finally{await ctx.close()}
 });
