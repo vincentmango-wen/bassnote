@@ -17,7 +17,7 @@ button:disabled{opacity:.55;cursor:default}
 :focus-visible{outline:3px solid #087660;outline-offset:3px}
 input[type=number]{max-width:5.4rem}
 #error{background:#fceada;padding:.75rem;border-radius:.6rem;color:#713818}
-#score{min-height:12rem;overflow:auto;background:#f7faf9;border:1px solid var(--edge);border-radius:.65rem;padding:.4rem;isolation:isolate}
+#score{position:relative;min-height:12rem;overflow:auto;background:#f7faf9;border:1px solid var(--edge);border-radius:.65rem;padding:.4rem;isolation:isolate}
 #score>div{min-width:0}
 #saved button{display:block;text-align:start;margin:.4rem 0;overflow-wrap:anywhere;max-width:100%}
 #timing{font-variant-numeric:tabular-nums}
@@ -25,3 +25,6 @@ input[type=number]{max-width:5.4rem}
 @media(max-width:770px){main{grid-template-columns:minmax(0,1fr)} aside{order:2}.work{order:1}}
 #sync{margin-top:1rem}
 #sync-status[data-state=conflict]{background:#fceada;color:#713818;padding:.75rem;border-radius:.6rem}
+
+/* Keep a candidate measurable without displaying or disturbing the last good TAB. */
+#score>.render-candidate{position:absolute;left:.4rem;top:.4rem;visibility:hidden;pointer-events:none}

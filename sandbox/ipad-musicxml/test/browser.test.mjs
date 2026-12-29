@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { test, before, after } from 'node:test';
 import { longFixture } from '../tools/long-fixture.mjs';
-import { chromium } from 'playwright-core';
+import { chromium, webkit } from 'playwright-core';
 
 const sample = new URL('../../../fixtures/night-road-01/answer.musicxml', import.meta.url);
 let browser, server, origin, networkReads=0, releaseOverride;
@@ -28,7 +28,7 @@ before(async () => {
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
   origin = 'http://127.0.0.1:' + server.address().port;
   const executablePath = process.env.CHROMIUM_PATH || undefined;
-  browser = await chromium.launch({executablePath, args:['--disable-dev-shm-usage']});
+  browser = process.env.WEBKIT_PATH ? await webkit.launch({executablePath:process.env.WEBKIT_PATH}) : await chromium.launch({executablePath, args:['--disable-dev-shm-usage']});
 });
 after(async () => { await browser?.close(); await new Promise(resolve => server ? server.close(resolve) : resolve()); });
 async function open(t, locale='zh-TW') {
@@ -371,4 +371,167 @@ test('a corrupt candidate does not activate; complete B and restored A reopen sa
   await pageA.locator('#offline[data-state="ready"]').waitFor();
   assert.deepEqual(await download(pageA),original);
   assert.equal(networkReads,reads);
+});
+
+test('all 13 tie destinations and both neighboring controls render exact bounded windows', async t=>{
+  const {page}=await open(t);
+  const bytes=Buffer.from(longFixture(await readFile(sample,'utf8')));
+  await page.evaluate(()=>{
+    const p=alphaTab.AlphaTabApi.prototype, original=p.renderScore;
+    p.renderScore=function(...args){globalThis.testApi=this;return original.apply(this,args);};
+  });
+  await page.locator('#file').setInputFiles({name:'ties.musicxml',mimeType:'application/xml',buffer:bytes});
+  await page.locator('#score[data-total="208"] svg').first().waitFor({state:'visible'});
+  for(const target of [...Array.from({length:13},(_,i)=>[7+16*i,8+16*i,9+16*i]).flat(),208]){
+    const first=target%16===8?target-1:target, last=Math.min(target+11,208);
+    await page.locator('#measure').fill(String(target));await page.locator('#jump').click();
+    await page.locator('#score[data-start="'+target+'"] svg').first().waitFor({state:'visible'});
+    assert.equal(await page.locator('#error').isVisible(),false);
+    const actual=await page.evaluate(()=>Array.from({length:208},(_,i)=>i+1).filter(i=>testApi.boundsLookup.findMasterBarByIndex(i-1)));
+    assert.deepEqual(actual,Array.from({length:last-first+1},(_,i)=>i+first));
+    assert.equal(await page.locator('#score').getAttribute('data-range-start'),String(first));
+    assert.equal(await page.locator('#score').getAttribute('data-range-end'),String(last));
+    assert.match(await page.locator('#timing').textContent(),new RegExp('顯示 '+first+'–'+last));
+    assert.equal(await page.locator('#measure').inputValue(),String(target));
+  }
+  await page.locator('#measure').fill('24');await page.locator('#jump').click();
+  await page.locator('#score[data-start="24"]').waitFor();
+  await page.locator('#next').click();await page.locator('#score[data-start="36"]').waitFor();
+  await page.locator('#prev').click();await page.locator('#score[data-start="24"]').waitFor();
+  assert.deepEqual(await download(page),bytes);
+});
+
+test('renderer fault keeps prior visible view and export; a later successful jump clears guidance', async t=>{
+  const {page}=await open(t);
+  const bytes=Buffer.from(longFixture(await readFile(sample,'utf8')));
+  await page.locator('#file').setInputFiles({name:'ties.musicxml',mimeType:'application/xml',buffer:bytes});
+  await page.locator('#score[data-total="208"] svg').first().waitFor({state:'visible'});
+  await page.evaluate(()=>{
+    const p=alphaTab.AlphaTabApi.prototype, original=p.renderScore;
+    p.renderScore=function(...args){
+      if(this.settings.display.startBar===49)throw Error('synthetic render fault');
+      return original.apply(this,args);
+    };
+  });
+  await page.locator('#measure').fill('49');await page.locator('#jump').click();
+  await page.locator('#error').waitFor({state:'visible'});
+  assert.match(await page.locator('#error').textContent(),/小節/);
+  assert.equal(await page.locator('#score').getAttribute('data-start'),'1');
+  assert.equal(await page.locator('#score svg').first().isVisible(),true);
+  assert.deepEqual(await download(page),bytes);
+  await page.locator('#measure').fill('24');await page.locator('#jump').click();
+  await page.locator('#score[data-start="24"] svg').first().waitFor({state:'visible'});
+  assert.equal(await page.locator('#error').isVisible(),false);
+});
+
+test('rapid jumps and resize reject stale success/error callbacks without replacing the good TAB', async t=>{
+  const {page}=await open(t);
+  const bytes=Buffer.from(longFixture(await readFile(sample,'utf8')));
+  await page.evaluate(()=>{
+    const p=alphaTab.AlphaTabApi.prototype, original=p.renderScore;
+    p.renderScore=function(...args){globalThis.initialApi=this;return original.apply(this,args);};
+  });
+  await page.locator('#file').setInputFiles({name:'ties.musicxml',mimeType:'application/xml',buffer:bytes});
+  await page.locator('#score[data-total="208"] svg').first().waitFor({state:'visible'});
+  await page.evaluate(()=>{
+    const p=alphaTab.AlphaTabApi.prototype, original=p.renderScore;
+    const callbacks=new WeakMap();
+    for(const proto of new Set([Object.getPrototypeOf(initialApi.postRenderFinished),Object.getPrototypeOf(initialApi.error)])){
+      const on=proto.on;
+      proto.on=function(fn){const list=callbacks.get(this)??[];list.push(fn);callbacks.set(this,list);return on.call(this,fn);};
+    }
+    let delayed=false;
+    p.renderScore=function(...args){
+      if(this.settings.display.startBar===49&&!delayed){
+        delayed=true;
+        globalThis.lateCallbacks=()=>{for(const fn of callbacks.get(this.error)??[])fn(Error('late error'));for(const fn of callbacks.get(this.postRenderFinished)??[])fn();};
+        return;
+      }
+      return original.apply(this,args);
+    };
+  });
+  await page.locator('#measure').fill('49');await page.locator('#jump').click();
+  await page.waitForFunction(()=>typeof lateCallbacks==='function');
+  assert.equal(await page.locator('#score').getAttribute('data-start'),'1');
+  const visible=page.locator('#score > div:not(.render-candidate) svg').first();
+  assert.equal(await visible.isVisible(),true);
+  await page.setViewportSize({width:390,height:844});
+  await page.locator('#measure').fill('24');await page.locator('#jump').click();
+  await page.locator('#score[data-start="24"] svg').first().waitFor({state:'visible'});
+  await page.evaluate(()=>lateCallbacks());
+  assert.equal(await page.locator('#score').getAttribute('data-start'),'24');
+  assert.equal(await page.locator('#error').isVisible(),false);
+  assert.equal(await page.locator('#score > div').count(),1);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+  assert.deepEqual(await download(page),bytes);
+});
+
+test('local 208 timing diagnostics are opt-in, bounded and do not change operation-to-render status', async t=>{
+  const {page}=await open(t);
+  assert.equal(await page.evaluate(()=>typeof globalThis.__bassnoteTiming),'undefined');
+  await page.goto(origin+'/?debugTiming=1');
+  const bytes=Buffer.from(longFixture(await readFile(sample,'utf8')));
+  await page.locator('#file').setInputFiles({name:'ties.musicxml',mimeType:'application/xml',buffer:bytes});
+  await page.locator('#score[data-total="208"] svg').first().waitFor({state:'visible'});
+  await page.locator('#measure').fill('208');await page.locator('#jump').click();
+  await page.locator('#score[data-start="208"] svg').first().waitFor({state:'visible'});
+  const log=await page.evaluate(()=>globalThis.__bassnoteTiming);
+  assert.equal(log.length,1);
+  assert.equal(log[0].target,208);
+  assert.equal(log[0].outcome,'rendered');
+  assert.ok(log[0].totalMs>=0&&log[0].createMs>=0&&log[0].layoutMs>=0&&log[0].disposeMs>=0);
+  assert.deepEqual(Object.keys(log[0]).sort(),['createMs','disposeMs','first','last','layoutMs','operation','outcome','preRenderMs','target','totalMs','width']);
+  assert.equal(await page.locator('#score').getAttribute('data-render-ms'),String(log[0].totalMs));
+});
+
+test('dependency closure follows chained earlier ties and rejects invalid bounds', async t=>{
+  const {page}=await open(t);
+  const result=await page.evaluate(async()=>{
+    const {renderWindow}=await import('/app.js');
+    const note=origin=>({tieOrigin:{beat:{voice:{bar:{index:origin}}}}});
+    const bars=Array.from({length:40},()=>({voices:[{beats:[{notes:[]}]}]}));
+    bars[23].voices[0].beats[0].notes=[note(22)];
+    bars[22].voices[0].beats[0].notes=[note(20)];
+    bars[20].voices[0].beats[0].notes=[note(19)];
+    const s={score:{masterBars:Array(40)},track:{staves:[{bars}]}};
+    const chained=renderWindow(s,24), last=renderWindow(s,40);
+    const invalid=[];
+    for(const [target,total,origin] of [[0,40,19],[24,601,19],[24,40,-1],[24,40,21]]){
+      s.score.masterBars=Array(total);bars[20].voices[0].beats[0].notes=[note(origin)];
+      try {renderWindow(s,target);invalid.push(false);}catch{invalid.push(true);}
+    }
+    return {chained,last,invalid};
+  });
+  assert.deepEqual(result,{chained:{first:20,last:35},last:{first:40,last:40},invalid:[true,true,true,true]});
+});
+
+test('a candidate completed after resize is replaced at current measurable width before commit', async t=>{
+  const {page}=await open(t);
+  const bytes=Buffer.from(longFixture(await readFile(sample,'utf8')));
+  await page.locator('#file').setInputFiles({name:'ties.musicxml',mimeType:'application/xml',buffer:bytes});
+  await page.locator('#score[data-total="208"] svg').first().waitFor({state:'visible'});
+  await page.evaluate(()=>{
+    const p=alphaTab.AlphaTabApi.prototype, original=p.renderScore;
+    globalThis.widths=[];
+    p.renderScore=function(...args){
+      if(this.settings.display.startBar===23){
+        widths.push(document.querySelector('.render-candidate').getBoundingClientRect().width);
+        if(widths.length===1){globalThis.completeOld=()=>original.apply(this,args);return;}
+      }
+      return original.apply(this,args);
+    };
+  });
+  await page.locator('#measure').fill('24');await page.locator('#jump').click();
+  await page.waitForFunction(()=>typeof completeOld==='function');
+  assert.equal(await page.locator('#score').getAttribute('data-start'),'1');
+  await page.setViewportSize({width:390,height:844});
+  await page.evaluate(()=>completeOld());
+  await page.locator('#score[data-start="24"] svg').first().waitFor({state:'visible'});
+  const widths=await page.evaluate(()=>globalThis.widths);
+  assert.equal(widths.length,2);
+  assert.notEqual(widths[0],widths[1]);
+  const liveWidth=await page.locator('#score > div').evaluate(el=>el.getBoundingClientRect().width);
+  assert.ok(Math.abs(widths[1]-liveWidth)<1);
+  assert.equal(await page.locator('#error').isVisible(),false);
+  assert.deepEqual(await download(page),bytes);
 });
