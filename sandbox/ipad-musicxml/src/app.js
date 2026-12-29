@@ -491,7 +491,18 @@ if(supported()) {
   addEventListener('offline',()=>void checkOffline());
   installShell();
   void refreshLibrary();
+  try {
+    const target=sessionStorage.getItem('bassnote-reader-local-id');
+    sessionStorage.removeItem('bassnote-reader-local-id');
+    if(target)void initiate(async()=>{
+      const saved=await loadSaved(target);
+      if(!saved?.original)throw new Error('missing record');
+      const open=v=>readScore(v.bytes,v.name,alphaTab);
+      return {id:saved.id,original:open(saved.original),...(saved.four?{four:open(saved.four)}:{})};
+    });
+  }catch{}
 }
+$('cloud-library').addEventListener('click',()=>{location.href='./library.html'});
 
 // Read only the controlling worker's immutable shell version; a waiting
 // candidate is never activated or used to clear the existing storage here.

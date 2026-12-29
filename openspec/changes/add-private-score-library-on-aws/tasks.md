@@ -4,18 +4,18 @@
 - [x] Review v2 mock and produce standalone zh-Hant v3 mock with the five design decisions (not runtime).
 - [x] Owner confirms D1–D5 and v3 mock; record actual choices. [Owner approval, 2026-12-29 21:24 Asia/Taipei](https://app.slack.com/archives/C0CTK0R7B9S/p1798550692377279): “v3 mock and all five decisions OK.”
 - [x] Local OpenSpec 2.4.1 strict validation and four-artifact-only diff checked; v3 Chromium 20/20 viewport/state checks, no external requests.
-- [ ] Owner approves opening English spec-only PR.
-- [ ] CI and review; owner separately approves merge. No P2-1 authorization implied.
+- [x] Owner approved opening English spec-only PR #17.
+- [x] CI and review passed; owner separately approved #17 merge. Result main c547e7f8cd36f197be02ce458e83c7e46f1b9347. No P2-1 authorization implied.
 
 ## 1. P2-1: independently authorized offline implementation
 
-- [ ] Use writing-plans/TDD after explicit approval; inventory source and actual accepted MusicXML parser limits, isolate D rollback baseline.
-- [ ] RED/GREEN owner/JWT/scope/state/nonce, allowlist-empty, expired and direct-endpoint denial; token/no-cache/log tests.
-- [ ] RED/GREEN exact POST policy, pinned staged version, checksum/length/parser/cap, conditional canonical put/reconcile and transactional metadata/receipt; crash/orphans/fence and retry window tests.
-- [ ] RED/GREEN duplicate/copy, original/four branches, undo, soft delete deadline/restore/delete race, quota reservations and limits.
-- [ ] RED/GREEN non-destructive v1 sidecar, crash and offline outbox, existing data and bytes, logout/relogin, explicit save/download, conflict UI; four branch absent stays absent.
-- [ ] Browser matrix Chromium/WebKit: 320/390/820/1200 and iPad portrait/landscape; focus, touch targets, locale, loading/empty/expired/offline/error, D fixed pane and tap/23→24, 16/208/600, update/rollback, offline reopens and export hashes.
-- [ ] Run existing Python/Node/browser suites, strict OpenSpec, build, diff and artifact manifest; fixed candidate+ZIP SHA and actual results. Mark unavailable checks unverified and stop. Separate PR/merge approvals.
+- [x] Use writing-plans/TDD after explicit approval; inventory source and actual accepted MusicXML parser limits, isolate D rollback baseline.
+- [x] RED/GREEN owner/JWT/scope/state/nonce, allowlist-empty, expired and direct-endpoint denial; token/no-cache/log tests.
+- [x] RED/GREEN exact POST policy, pinned staged version, checksum/length/parser/cap, conditional canonical put/reconcile and transactional metadata/receipt; crash/orphans/fence and retry window tests.
+- [x] RED/GREEN duplicate/copy, original/four branches, undo, soft delete deadline/restore/delete race, quota reservations and limits.
+- [x] RED/GREEN non-destructive v1 sidecar, crash and offline outbox, existing data and bytes, logout/relogin, explicit save/download, conflict UI; four branch absent stays absent.
+- [x] Browser matrix Chromium/WebKit (local emulated viewport, not physical device): 320/390/820/1200 and iPad portrait/landscape; focus, touch targets, locale, loading/empty/expired/offline/error, D fixed pane and tap/23→24, 16/208/600, update/rollback, offline reopens and export hashes.
+- [x] Run existing Python/Node/browser suites, strict OpenSpec, build, diff and artifact manifest; fixed candidate+ZIP SHA and actual results. Mark unavailable checks unverified and stop. Separate PR/merge approvals.
 
 ## 2. P2-2: preflight and resources, each separately approved
 
@@ -40,3 +40,14 @@
 
 - [ ] Verify write-disable / API rollback, same origin D reader with cached local scores; restore only after authorization.
 - [ ] Read back cost and resource attribution. If teardown requested export manifest+exact hashes and independently verify restoration first; owner approves each irreversible deletion; no P1, Cloudflare, B2 or Lab changes.
+
+## P2-1 local execution plan (owner approved 2026-12-29)
+
+Implementation remains local and secret-free. Baseline main c547e7f with exact reviewed tree; no release, cloud calls, PR, or merge. Owner separately approved P2-1 on 2026-12-29: https://app.slack.com/archives/C0CTK0R7B9S/p1798552982061239.
+
+- [x] Backend RED: test MusicXML allowlist/byte identity, API gateway trusted-claim authorization, list/session, pinned upload/version/hash, race/receipt, conflict copy, cleanup and trash; inspect failing tests first. Implement domain service in `bassnote/private_library.py`, storage adapters in `bassnote/private_library_aws.py`, Lambda entrypoint in `bassnote/private_library_handler.py`. Inject clock and storage; never instantiate clients during tests.
+- [x] Frontend RED: test PKCE/state/nonce/ephemeral session, authenticated API and no background write; implement `src/cloud-auth.js`, `src/cloud-api.js`, and `src/cloud-store.js` with independent IndexedDB, frozen local draft/op and conditional readback. Test separate legacy database remains v1, D rollback saves new row, pending payload unchanged across reload.
+- [x] Frontend RED: real-browser tests for library, signed-out, conflict and trash; implement `src/library.html, cloud-library.js, library.css`, callback real asset and existing reader link/open by local record ID; retain D reader, measure navigation, local save/export, no auth/API cache. Local test server/doubles only. Do not add service credentials or enable cloud by default.
+- [x] Build and run existing Python/Node/Chromium/WebKit suites plus P2 regressions. Validate actual CSS/focus/44px and fixed reader tests; preserve thresholds. Strict validation, exact artifact manifest and deterministic fixed ZIP; report only verified results and stop at any unresolved gate. PR remains separately approved.
+
+P2-1 offline evidence (2026-12-29): Python 80/80, root Node 5/5, app tests 47/47 per Chromium and WPE WebKit (full suite plus targeted reruns of final localhost TLS provider fixture and focus), no skipped local cases, OpenSpec 10/10. Exact D → P2 → D → P2 same-origin rollback and reactivation preserved 3/3 byte hashes each, new D save and P2 frozen outbox. Signed-out and offline fixtures used local synthetic data, no real AWS or Google. Timing gates unchanged. Physical iPad/Safari heap, AWS/Google credentials/permissions/deployment and resource costs remain unverified and belong to P2-2–P2-4. Public cloud config is null. Separate PR approval outstanding.
