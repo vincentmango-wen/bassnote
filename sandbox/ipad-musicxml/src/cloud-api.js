@@ -24,7 +24,14 @@ export class CloudApi{
   for(const [k,v] of Object.entries(policy.fields)){if(!allowed.has(k)||typeof v!=='string')throw invalid('invalid-policy');form.append(k,v)}
   form.append('file',new Blob([bytes],{type:'application/xml'}),filename);
   const r=await this.fetch(u,{method:'POST',body:form,cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'});
-  if(!r.ok)throw invalid('upload-rejected');const v=r.headers.get('x-amz-version-id');
+  // Only an explicit, unambiguous rejection from the exact signed origin
+  // permits another manual POST. Timeouts, 429, 5xx or a lost version header
+  // never prove that bytes were not accepted.
+  if(!r.ok){
+   if([400,401,403,404,405,411,413,415,422].includes(r.status))throw new ApiError(r.status,'upload-definitively-rejected');
+   throw invalid('upload-rejected');
+  }
+  const v=r.headers.get('x-amz-version-id');
   if(!v||v==='null')throw invalid('unconfirmed-stage-version');return v;
  }
  async download(manifest){

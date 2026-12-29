@@ -33,6 +33,9 @@ def dispatch(event,factory,*,issuer,client,owner,now,audience=None):
         if (m:=match(r"/api/uploads/([^/]+)/commit","POST")):
             if set(b)!={"opId","pinnedVersionId"}:fail(400,"invalid-request")
             return reply(200,svc.commit(m[1],b["opId"],b["pinnedVersionId"]))
+        if (m:=match(r"/api/operations/([^/]+)/abandon","POST")):
+            if set(b)!={"uploadId"}:fail(400,"invalid-request")
+            return reply(200,svc.abandon_upload(m[1],b["uploadId"]))
         if (m:=match(r"/api/operations/([^/]+)","GET")):return reply(200,svc.op_status(m[1]))
         if (m:=match(r"/api/scores/([^/]+)","GET")):return reply(200,svc.get_score(m[1]))
         if (m:=match(r"/api/scores/([^/]+)/revisions","GET")):return reply(200,svc.list_revisions(m[1],q.get("branch"),q.get("cursor")))

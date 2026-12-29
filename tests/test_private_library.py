@@ -168,6 +168,42 @@ class PrivateLibraryTests(unittest.TestCase):
   self.expect_error(409,lambda:self.svc.commit(u["uploadId"],r["opId"],v))
   self.assertEqual(self.repo.get("QUOTA")["reserved"],0)
   self.assertEqual(self.svc.list_scores()["items"],[])
+ def test_abandon_fences_commit_and_retains_staging_until_grace(self):
+  r=self.req();u,v=self.upload(r,commit=False)
+  q=self.repo.get("QUOTA")
+  self.expect_error(404,lambda:self.svc.abandon_upload(r["opId"],uid()))
+  result=self.svc.abandon_upload(r["opId"],u["uploadId"])
+  self.assertEqual(result["state"],"abandoned")
+  self.assertEqual(self.svc.abandon_upload(r["opId"],u["uploadId"]),result)
+  self.assertEqual(self.svc.op_status(r["opId"]),result)
+  self.assertEqual(self.repo.get("QUOTA"),q)
+  self.assertEqual(self.objects.read_stage(u["key"],v,len(XML)),XML)
+  self.expect_error(409,lambda:self.svc.commit(u["uploadId"],r["opId"],v))
+  self.expect_error(409,lambda:self.svc.begin(r))
+  self.assertFalse(self.svc.expire_pending(r["opId"]))
+  self.now=result["cleanupAfter"]
+  self.assertTrue(self.svc.expire_pending(r["opId"]))
+  self.assertEqual(self.repo.get("QUOTA")["reserved"],0)
+  self.assertEqual(self.svc.list_scores()["items"],[])
+  self.assertEqual(self.svc.op_status(r["opId"])["state"],"abandoned")
+ def test_abandon_after_commit_returns_existing_receipt_without_deleting(self):
+  r=self.req();u,v=self.upload(r,commit=False)
+  receipt=self.svc.commit(u["uploadId"],r["opId"],v)
+  self.assertEqual(self.svc.abandon_upload(r["opId"],u["uploadId"]),{"state":"committed","receipt":receipt})
+  self.assertEqual(self.objects.read_committed(receipt["key"],receipt["versionId"]),XML)
+ def test_commit_winning_the_abandon_compare_and_swap_returns_receipt(self):
+  r=self.req();u,v=self.upload(r,commit=False)
+  transact=self.repo.transact;receipt=None
+  def commit_first(writes):
+   nonlocal receipt
+   if any(w.key=="OP#"+r["opId"] and isinstance(w.value,dict) and w.value.get("state")=="abandoned" for w in writes):
+    self.repo.transact=transact
+    receipt=self.svc.commit(u["uploadId"],r["opId"],v)
+   return transact(writes)
+  self.repo.transact=commit_first
+  result=self.svc.abandon_upload(r["opId"],u["uploadId"])
+  self.assertIsNotNone(receipt);self.assertEqual(result,{"state":"committed","receipt":receipt})
+  self.assertEqual(len(self.svc.revisions(receipt["scoreId"],"original")),1)
  def test_lost_db_success_response_reconciles_receipt(self):
   r=self.req();u,v=self.upload(r,commit=False)
   transact=self.repo.transact

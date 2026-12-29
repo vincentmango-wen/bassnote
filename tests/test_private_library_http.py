@@ -25,6 +25,15 @@ class HttpTests(unittest.TestCase):
   self.claims["scope"]="library/read"
   self.assertEqual(self.req(self.event("POST","/api/uploads",{}))["statusCode"],403)
   self.assertEqual(self.req(self.event("GET","/api/scores"))["statusCode"],200)
+ def test_abandon_route_owner_and_write_scope(self):
+  from uuid import uuid4
+  op=str(uuid4());u=self.svc.begin(dict(opId=op,songId=str(uuid4()),recordingId=str(uuid4()),songTitle="Synthetic",recordingLabel="Take",mode="new",branch="original",expectedRevision=None,filename="a.musicxml",size=3,sha256="ab"*32))
+  path="/api/operations/"+op+"/abandon"
+  self.claims["scope"]="library/read";self.assertEqual(self.req(self.event("POST",path,{"uploadId":u["uploadId"]}))["statusCode"],403)
+  self.claims["scope"]="library/read library/write";self.claims["sub"]="other";self.assertEqual(self.req(self.event("POST",path,{"uploadId":u["uploadId"]}))["statusCode"],403)
+  self.claims["sub"]="owner";self.assertEqual(self.req(self.event("POST",path,{"uploadId":u["uploadId"],"extra":True}))["statusCode"],400)
+  result=self.req(self.event("POST",path,{"uploadId":u["uploadId"]}))
+  self.assertEqual(result["statusCode"],200);self.assertEqual(result["headers"]["Cache-Control"],"no-store");self.assertEqual(json.loads(result["body"])["state"],"abandoned")
  def test_dynamo_transaction_conditions(self):
   d=FakeDynamo();r=DynamoRepo(d,"table","owner")
   r.transact([Write("A",None,{"test":1}),Write("B",2,CHECK),Write("C",3,{"test":2})])

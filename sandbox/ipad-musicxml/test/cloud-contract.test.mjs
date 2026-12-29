@@ -62,3 +62,12 @@ test('a malformed signed POST policy cannot send bytes',async()=>{
  await assert.rejects(api.upload({url:'https://library.example/staging',key:'library/owner/score/non-staging',fields:{key:'library/owner/score/non-staging',success_action_status:'201'},maxBytes:3},bytes,'safe.musicxml',checksum));
  assert.equal(calls,0);
 });
+
+test('only an explicit S3 rejection is retryable; transport and unknown outcomes are not',async()=>{
+ const bytes=Uint8Array.from([1,2,3]),checksum=await sha256(bytes),key='library/owner/staging/up';
+ const policy={url:'https://library.example/staging',key,maxBytes:3,fields:{key,success_action_status:'201','Content-Type':'application/xml','x-amz-checksum-algorithm':'SHA256','x-amz-checksum-sha256':Buffer.from(checksum,'hex').toString('base64')}};
+ for(const status of [403,408,429,500,201,'lost']){
+  const api=new CloudApi(cfg,()=>null,async()=>{if(status==='lost')throw Error('lost');return new Response(null,{status})});
+  await assert.rejects(api.upload(policy,bytes,'a.musicxml',checksum),e=>status===403?e.code==='upload-definitively-rejected'&&e.status===403:e.code!=='upload-definitively-rejected');
+ }
+});

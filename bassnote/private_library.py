@@ -181,7 +181,25 @@ class Library:
         status={"state":x["state"],"receipt":x.get("receipt")}
         if x["state"]=="rejected":
             status["rejection"]=x.get("rejection",{"code":x.get("reason")})
+        if x["state"]=="abandoned":
+            status["cleanupAfter"]=max(x["expiresAt"]+86400,x["abandonedAt"]+900)
         return status
+    def abandon_upload(self,op_id,upload_id):
+        uid(op_id);uid(upload_id)
+        # An explicit owner action fences publication, but cannot revoke a
+        # previously issued signed POST. Keep all reservations and objects.
+        for _ in range(4):
+            a=self.op(op_id)
+            if not a or a.get("uploadId")!=upload_id:fail(404,"upload-not-found")
+            if a["state"]!="pending":return self.op_status(op_id)
+            u=self.get("UPLOAD#"+upload_id)
+            if not u or u.get("opId")!=op_id or u.get("state")!="pending":fail(503,"pending-reconciliation")
+            try:
+                self.repo.transact([Write("OP#"+op_id,version(a),{**value(a),"state":"abandoned","abandonedAt":self.now()}),Write("UPLOAD#"+upload_id,version(u),{**value(u),"state":"abandoned"})])
+                return self.op_status(op_id)
+            except Race:continue
+            except StorageFailure:fail(503,"pending-reconciliation")
+        fail(503,"pending-reconciliation")
     def check_prior(self,op,fp):
         prior=self.op(op)
         if prior and prior["fingerprint"]!=fp:fail(409,"operation-mismatch")
@@ -342,7 +360,8 @@ class Library:
         # no automatic scheduler is created. Committing invocations have stopped
         # at least 15 minutes before this fence (preflight Lambda timeout <=900s).
         a=self.op(op_id)
-        if not a or a["state"] not in {"pending","expired"} or a.get("clean") or self.now()<a["expiresAt"]+86400:return False
+        if not a or a["state"] not in {"pending","expired","abandoned"} or a.get("clean"):return False
+        if self.now()<max(a["expiresAt"]+86400,a.get("abandonedAt",0)+900):return False
         if a["state"]=="pending":
             u=self.get("UPLOAD#"+a["uploadId"])
             try:self.repo.transact([Write("OP#"+op_id,version(a),{**value(a),"state":"expired"}),Write("UPLOAD#"+a["uploadId"],version(u),{**value(u),"state":"expired"})])

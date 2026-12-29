@@ -53,8 +53,8 @@ test('local TLS simulated Google/API interaction: explicit upload, conflict copy
  const {createHash,randomUUID}=await import('node:crypto');const sha=createHash('sha256').update(bytes).digest('hex');
  for(const [width,height] of [[390,844],[820,1100],[1200,900]]){
  const ctx=await browser.newContext({viewport:{width,height},serviceWorkers:'block',acceptDownloads:true,ignoreHTTPSErrors:true});try{
-  const page=await ctx.newPage(),sid=randomUUID(),rid=randomUUID(),songId=randomUUID(),recordingId=randomUUID(),trashId=randomUUID(),recordingLabel='合成錄音';
-  let authNonce,authChallenge,authState,deleteDone=false,mode='duplicate',uploadReq=null,postCount=0,writes=0,copyTitle=null,unknown=0;
+  const page=await ctx.newPage(),sid=randomUUID(),rid=randomUUID(),songId=randomUUID(),recordingId=randomUUID(),trashId=randomUUID(),recoveryOp=randomUUID(),recordingLabel='合成錄音';
+  let authNonce,authChallenge,authState,deleteDone=false,mode='duplicate',uploadReq=null,postCount=0,writes=0,copyTitle=null,unknown=0,stageAbandoned=false,stageReads=0,stageStops=0;
   const meta={scoreId:sid,title:'合成曲譜',songTitle:'合成曲譜',songId,recordingId,recordingLabel,metadataVersion:1,heads:{original:{revisionId:rid,sequence:1,filename:'synthetic.musicxml',sha256:sha,size:bytes.length}}};
   const cors={'Access-Control-Allow-Origin':A,'Access-Control-Allow-Headers':'Content-Type,Authorization','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Expose-Headers':'x-amz-version-id','Cache-Control':'no-store'};
   page.setDefaultTimeout(5000);const pageErrors=[];page.on('pageerror',e=>pageErrors.push(e.name));
@@ -74,7 +74,7 @@ test('local TLS simulated Google/API interaction: explicit upload, conflict copy
    }
    if(u.origin===L&&path==='/logout')return route.fulfill({status:200,contentType:'text/html',body:'<html><body>synthetic logout</body></html>'});
    if(u.origin===new URL(I).origin&&path.endsWith('/.well-known/jwks.json'))return json({keys:[jwk]});
-   if(u.origin===S&&path==='/staging'&&req.method()==='POST'){postCount++;return route.fulfill({status:201,headers:{...cors,'x-amz-version-id':'v1'},body:''})}
+   if(u.origin===S&&path==='/staging'&&req.method()==='POST'){postCount++;if(mode==='stage-recovery')return route.fulfill({status:500,headers:cors,body:''});return route.fulfill({status:201,headers:{...cors,'x-amz-version-id':'v1'},body:''})}
    if(u.origin===S&&path==='/download')return route.fulfill({status:200,headers:cors,body:bytes});
    if(u.origin===A&&path.startsWith('/api/')){
     assert.match(req.headers().authorization??'',/^Bearer /);
@@ -83,9 +83,11 @@ test('local TLS simulated Google/API interaction: explicit upload, conflict copy
     if(path==='/api/uploads'&&req.method()==='POST'){
      writes++;uploadReq=req.postDataJSON();
      if(mode==='duplicate'){mode='copy';return json({error:'duplicate',scoreId:sid},409)}
-     copyTitle=uploadReq.scoreTitle;assert.equal(uploadReq.copyOf,sid);assert.equal(uploadReq.mode,'copy');
+     if(mode==='stage-recovery')assert.equal(uploadReq.opId,recoveryOp);else{copyTitle=uploadReq.scoreTitle;assert.equal(uploadReq.copyOf,sid);assert.equal(uploadReq.mode,'copy')}
      return json({state:'pending',uploadId:'up',key:'library/test/staging/up',url:S+'/staging',maxBytes:uploadReq.size,fields:{key:'library/test/staging/up',success_action_status:'201','Content-Type':'application/xml','x-amz-checksum-algorithm':'SHA256','x-amz-checksum-sha256':Buffer.from(uploadReq.sha256,'hex').toString('base64')}});
     }
+    if(path==='/api/operations/'+recoveryOp&&req.method()==='GET'){stageReads++;return json({state:stageAbandoned?'abandoned':'pending',receipt:null,cleanupAfter:Math.floor(Date.now()/1000)+86400})}
+    if(path==='/api/operations/'+recoveryOp+'/abandon'&&req.method()==='POST'){stageStops++;assert.deepEqual(req.postDataJSON(),{uploadId:'up'});stageAbandoned=true;return json({state:'abandoned',receipt:null,cleanupAfter:Math.floor(Date.now()/1000)+86400})}
     if(path==='/api/uploads/up/commit'){writes++;assert.equal(req.postDataJSON().pinnedVersionId,'v1');return json({opId:uploadReq.opId,sha256:uploadReq.sha256,size:uploadReq.size,branch:'original',scoreId:randomUUID(),revisionId:randomUUID()})}
     if(path==='/api/scores/'+sid)return json(meta);
     if(path==='/api/scores/'+sid+'/download')return json({url:S+'/download',sha256:sha,size:bytes.length,filename:'synthetic.musicxml',revisionId:rid,branch:'original'});
@@ -101,7 +103,7 @@ test('local TLS simulated Google/API interaction: explicit upload, conflict copy
    unknown++;return route.abort();
   };
   await page.goto(A+'/library.html');await page.locator('#login').waitFor();
-  await page.evaluate(async()=>{const {saveScore}=await import('/storage.js');const raw=await(await fetch('/assets/night-road-01.musicxml')).arrayBuffer();await saveScore({original:{name:'合成譜.musicxml',source:new Uint8Array(raw)}})});await page.reload();
+  await page.evaluate(async opId=>{const {saveScore}=await import('/storage.js'),{CloudStore}=await import('/cloud-store.js');const raw=await(await fetch('/assets/night-road-01.musicxml')).arrayBuffer();await saveScore({original:{name:'合成譜.musicxml',source:new Uint8Array(raw)}});const localId=await saveScore({original:{name:'復原測試.musicxml',source:new Uint8Array(raw)}});await new CloudStore().park(localId,'original',{opId,mode:'new',songId:crypto.randomUUID(),recordingId:crypto.randomUUID(),songTitle:'復原測試',recordingLabel:'合成',expectedRevision:null})},recoveryOp);await page.reload();
   await page.getByRole('button',{name:/合成譜.musicxml/}).waitFor();
   assert.equal(writes,0);await page.locator('#login').click();await page.waitForURL(L+'/oauth2/authorize?*');await page.goto(cfg.callback+'?state='+authState+'&code=synthetic');try{await page.getByRole('button',{name:/合成曲譜/}).waitFor()}catch(e){console.log('STATE',new URL(page.url()).pathname,(await page.locator('body').innerText()).slice(0,500));throw e}assert.equal(writes,0);
   assert.equal(await page.evaluate(()=>location.search),'');await page.getByRole('button',{name:/合成譜.musicxml/}).click();await page.locator('#save-cloud').click();
@@ -113,6 +115,15 @@ test('local TLS simulated Google/API interaction: explicit upload, conflict copy
   await page.locator('#cloud-filter').click();await page.getByRole('button',{name:/合成曲譜/}).first().click();await page.locator('#download-cloud').click();
   await page.locator('#confirm-action').click();await page.getByText('檔案驗證及本機讀回完成。',{exact:true}).waitFor();
   await page.locator('#trash').click();await page.getByText('最近刪除譜',{exact:true}).waitFor();await page.getByRole('button',{name:'還原至曲庫',exact:true}).click();await page.locator('#confirm-action').click();await page.getByText('已讀回復原結果。',{exact:true}).waitFor();assert.equal(deleteDone,true);
+  mode='stage-recovery';await page.locator('#trash-back').click();await page.locator('#local-filter').click();await page.getByRole('button',{name:/復原測試.musicxml/}).click();
+  await page.getByRole('button',{name:'手動同步',exact:true}).click();await page.locator('#confirm-action').click();
+  await page.getByText(/上傳結果待確認/).waitFor();assert.equal(postCount,2);assert.deepEqual(await page.locator('#pending button').evaluateAll(bs=>bs.filter(b=>b.getBoundingClientRect().height<43.5).map(b=>b.textContent)),[]);
+  await page.getByRole('button',{name:'核對上傳結果',exact:true}).click();await page.getByText('上傳結果仍未確認；不會重送。',{exact:true}).waitFor();assert.equal(stageReads,1);assert.equal(stageStops,0);
+  await page.getByRole('button',{name:'停止此同步',exact:true}).focus();await page.keyboard.press('Enter');await page.locator('#cancel-action').click();assert.equal(stageStops,0);
+  await page.getByRole('button',{name:'停止此同步',exact:true}).click();await page.locator('#confirm-action').click();await page.getByText(/已停止此同步/).waitFor();assert.equal(stageStops,1);assert.equal(postCount,2);
+  await page.getByRole('button',{name:'以原草稿重新建立待同步',exact:true}).click();await page.locator('#confirm-action').click();await page.getByRole('button',{name:'手動同步',exact:true}).waitFor();
+  const recovery=await page.evaluate(async id=>{const {CloudStore}=await import('/cloud-store.js'),{sha256}=await import('/cloud-auth.js');const st=new CloudStore(),old=await st.getDraft(id),fresh=await st.getDraft(old.restartedAs);return {old:old.state,newState:fresh.state,hash:await sha256(fresh.bytes)}},recoveryOp);
+  assert.deepEqual(recovery,{old:'restarted',newState:'pending',hash:sha});assert.equal(postCount,2);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await page.locator('#logout').click();await page.waitForURL(L+'/logout?*');await page.goto(cfg.logout);await page.locator('#login').waitFor({state:'visible'});assert.equal(await page.locator('#cloud-filter').isDisabled(),true);
   assert.equal(unknown,0);assert.deepEqual(pageErrors,[]);

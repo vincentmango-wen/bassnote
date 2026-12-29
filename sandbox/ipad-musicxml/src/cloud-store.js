@@ -43,16 +43,35 @@ export class CloudStore{
  getDraft(id){return read(draftId(id))}
  async drafts(){return (await all()).filter(x=>x.kind==='draft')}
  async links(){return (await all()).filter(x=>x.kind==='link')}
- async claimUpload(id,uploadId){return change(draftId(id),['pending'],{state:'stage-unknown',uploadId})}
+ async claimUpload(id,uploadId){
+  return transact('readwrite',(s,done)=>{const r=s.get(draftId(id));r.onsuccess=()=>{
+   const d=r.result;if(!d||!['pending','stage-retry'].includes(d.state)||(d.uploadId&&d.uploadId!==uploadId)){done(false);return}
+   const updated={...d,state:'stage-unknown',uploadId};s.put(updated);done(updated)
+  }})
+ }
+ async rejectedStage(id){return change(draftId(id),['stage-unknown'],{state:'stage-retry'})}
  async pinStage(id,version){return change(draftId(id),['stage-unknown'],{state:'committing',pinnedVersionId:version})}
+ async stopStage(id,status){
+  if(!['abandoned','expired'].includes(status.state))throw fail('unconfirmed-terminal');
+  return change(draftId(id),['stage-unknown','stage-retry','committing'],{state:'abandoned',terminalState:status.state,cleanupAfter:status.cleanupAfter??null})
+ }
+ async restartDraft(id,opId,manual){
+  if(manual!==true||typeof opId!=='string'||opId===id)throw fail('manual-confirmation-required');
+  // Check and create in one transaction, so double-taps cannot fork a draft.
+  return transact('readwrite',(s,done,abort)=>{const r=s.get(draftId(id));r.onsuccess=()=>{
+   const d=r.result;if(!d||d.state!=='abandoned'){abort();return}
+   const fresh={id:draftId(opId),kind:'draft',opId,localId:d.localId,request:{...d.request,opId},bytes:d.bytes,originalSnapshot:d.originalSnapshot,fourSnapshot:d.fourSnapshot,state:'pending',createdAt:Date.now(),restartOf:id};
+   s.add(fresh);s.put({...d,state:'restarted',restartedAs:opId});done(fresh)
+  }})
+ }
  async conflict(id,detail){
   const d=await this.getDraft(id);if(!d)return false;
-  return change(draftId(id),['pending','committing','stage-unknown'],{state:'conflict',conflict:{code:detail.code??'conflict',current:detail.current??null,scoreId:detail.scoreId??null}})
+  return change(draftId(id),['pending','committing','stage-unknown','stage-retry'],{state:'conflict',conflict:{code:detail.code??'conflict',current:detail.current??null,scoreId:detail.scoreId??null}})
  }
  async recordReceipt(id,receipt){
   const d=await this.getDraft(id);if(!d||receipt.opId!==d.opId||receipt.sha256!==d.request.sha256||receipt.size!==d.request.size||receipt.branch!==d.request.branch||typeof receipt.scoreId!=='string'||typeof receipt.revisionId!=='string')throw fail('receipt-mismatch');
   if(d.state==='committed')return d.receipt;
-  const updated=await change(draftId(id),['pending','committing','stage-unknown'],{state:'committed',receipt},()=>({id:linkId(d.localId,d.request.branch),kind:'link',localId:d.localId,branch:d.request.branch,scoreId:receipt.scoreId,revisionId:receipt.revisionId,sha256:receipt.sha256,size:receipt.size,recordingId:d.request.recordingId,songId:d.request.songId,songTitle:d.request.songTitle,recordingLabel:d.request.recordingLabel,title:d.request.scoreTitle??d.request.songTitle}));
+  const updated=await change(draftId(id),['pending','committing','stage-unknown','stage-retry'],{state:'committed',receipt},()=>({id:linkId(d.localId,d.request.branch),kind:'link',localId:d.localId,branch:d.request.branch,scoreId:receipt.scoreId,revisionId:receipt.revisionId,sha256:receipt.sha256,size:receipt.size,recordingId:d.request.recordingId,songId:d.request.songId,songTitle:d.request.songTitle,recordingLabel:d.request.recordingLabel,title:d.request.scoreTitle??d.request.songTitle}));
   if(!updated){const current=await this.getDraft(id);if(current?.state==='committed'&&current.receipt.revisionId===receipt.revisionId)return current.receipt;throw fail('receipt-state-conflict')}return receipt;
  }
  async copyDraft(id,name,opId){
@@ -95,6 +114,29 @@ export class CloudStore{
  }
  async recoverDownloads(){return (await all()).filter(x=>x.kind==='download'&&x.state==='prepared')}
 }
+async function applyOperationStatus(store,id,status){
+ if(status.state==='committed')return {state:'committed',receipt:await store.recordReceipt(id,status.receipt)};
+ if(status.state==='rejected'&&conflictCodes.includes(status.rejection?.code)){
+  const {code,current,scoreId}=status.rejection;
+  await store.conflict(id,{code,current,scoreId});throw new ApiError(409,code,{current,scoreId});
+ }
+ if(['abandoned','expired'].includes(status.state)){await store.stopStage(id,status);return {state:'abandoned'};}
+ if(status.state!=='pending')throw fail('operation-terminal');
+ return {state:'pending'};
+}
+export async function reconcileStage(store,api,id,manual,stop=false){
+ if(manual!==true)throw fail('manual-confirmation-required');
+ const d=await store.getDraft(id);
+ if(!d||!['stage-unknown','stage-retry'].includes(d.state)||!d.uploadId)throw fail('unexpected-draft-state');
+ // First read: no upload, commit or new operation. A lost stop response can
+ // be reconciled by repeating the read without repeating the write.
+ const path='/api/operations/'+encodeURIComponent(id);
+ const status=await api.request(path);
+ if(status.state!=='pending'||stop!==true)return applyOperationStatus(store,id,status);
+ const fenced=await api.request(path+'/abandon','POST',{uploadId:d.uploadId});
+ if(fenced.state==='pending')throw fail('unconfirmed-terminal');
+ return applyOperationStatus(store,id,fenced);
+}
 export async function syncDraft(store,api,id,manual){
  if(manual!==true)throw fail('manual-confirmation-required');
  let d=await store.getDraft(id);if(!d)throw fail('draft-missing');
@@ -103,22 +145,21 @@ export async function syncDraft(store,api,id,manual){
  if(await sha256(d.bytes)!==d.request.sha256||d.bytes.length!==d.request.size)throw fail('draft-checksum');
  try{
   if(d.state==='stage-unknown')throw fail('unknown-upload-preserved');
-  if(d.state==='pending'){
+  if(d.state==='pending'||d.state==='stage-retry'){
    const u=await api.request('/api/uploads','POST',d.request);
    if(u.state==='committed')return store.recordReceipt(id,u.receipt);
    if(typeof u.uploadId!=='string'||!u.uploadId)throw fail('invalid-upload-id');
    if(!await store.claimUpload(id,u.uploadId))throw fail('operation-in-progress');
-   const pinned=await api.upload(u,d.bytes,d.request.filename,d.request.sha256);
+   let pinned;
+   try{pinned=await api.upload(u,d.bytes,d.request.filename,d.request.sha256)}
+   catch(e){if(e.code==='upload-definitively-rejected')await store.rejectedStage(id);throw e}
    if(!await store.pinStage(id,pinned))throw fail('operation-in-progress');
    d=await store.getDraft(id);
   }else if(d.state==='committing'){
    const status=await api.request('/api/operations/'+encodeURIComponent(id));
-   if(status.state==='committed')return store.recordReceipt(id,status.receipt);
-   if(status.state==='rejected'&&conflictCodes.includes(status.rejection?.code)){
-    const {code,current,scoreId}=status.rejection;
-    throw new ApiError(409,code,{current,scoreId});
-   }
-   if(status.state!=='pending')throw fail('operation-terminal');
+   const resolved=await applyOperationStatus(store,id,status);
+   if(resolved.state==='committed')return resolved.receipt;
+   if(resolved.state!=='pending')throw fail('operation-terminal');
   }else throw fail('unexpected-draft-state');
   const rec=await api.request('/api/uploads/'+encodeURIComponent(d.uploadId)+'/commit','POST',{opId:id,pinnedVersionId:d.pinnedVersionId});
   return store.recordReceipt(id,rec);

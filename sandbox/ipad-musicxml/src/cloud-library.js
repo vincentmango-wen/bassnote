@@ -1,7 +1,7 @@
 import {cloudConfig} from './cloud-config.js';
 import {createAuth,configured,sha256} from './cloud-auth.js';
 import {CloudApi} from './cloud-api.js';
-import {CloudStore,syncDraft} from './cloud-store.js';
+import {CloudStore,syncDraft,reconcileStage} from './cloud-store.js';
 import {readScore} from './musicxml.js';
 import {listSaved,loadSaved,installShell,shellComplete,supported} from './storage.js';
 const $=id=>document.getElementById(id), store=new CloudStore();
@@ -11,7 +11,7 @@ const api=enabled?new CloudApi(config,()=>auth.token()):null;
 let authorized=false,local=[],remote=[],usage=null,drafts=[],links=[],active=null,selected=null,conflicting=null,view='welcome',filter='all',busy=false,action=null,openedBy=null;
 const canRead=()=>authorized&&!!auth.token(), canSend=()=>canRead()&&navigator.onLine&&!busy;
 const branchName=b=>b==='four-string'?'四弦版':'原譜';
-const uiError=error=>({401:'登入已失效，請重新登入。草稿仍保留。',403:'此帳號未獲曲庫授權。',404:'找不到該曲譜或版本。',409:'版本衝突、重複項目或使用量需要確認；原資料保留。',422:'檔案格式、大小或指紋驗證失敗，原資料保留。',503:'暫時無法確認提交結果，請稍後手動核對，不重複上傳。'}[error?.status]??'操作未完成，原資料與草稿仍保留。');
+const uiError=error=>error?.code==='upload-definitively-rejected'?'暫存上傳已明確被拒絕。草稿保留，可再次手動同步。':({401:'登入已失效，請重新登入。草稿仍保留。',403:'此帳號未獲曲庫授權。',404:'找不到該曲譜或版本。',409:'版本衝突、重複項目或使用量需要確認；原資料保留。',422:'檔案格式、大小或指紋驗證失敗，原資料保留。',503:'暫時無法確認提交結果，請稍後手動核對，不重複上傳。'}[error?.status]??'操作未完成，原資料與草稿仍保留。');
 function status(t,error=false){$('library-result').textContent=error?'':t;$('library-error').hidden=!error;$('library-error').textContent=error?t:''}
 function node(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el}
 function button(text,fn,disabled=false){const b=node('button',text);b.type='button';b.disabled=disabled;b.onclick=fn;return b}
@@ -26,7 +26,7 @@ function summary(){const signed=canRead();if(!signed&&view==='conflict')$('curre
 function localLinks(id){return links.filter(x=>x.localId===id)}
 function localTitle(row){const d=drafts.find(x=>x.localId===row.id&&x.request.mode==='copy');return d?.request.scoreTitle??row.name}
 async function localStatus(row){
- const pending=drafts.some(d=>d.localId===row.id&&d.state!=='committed');
+ const pending=drafts.some(d=>d.localId===row.id&&!['committed','restarted'].includes(d.state));
  if(pending)return drafts.some(d=>d.localId===row.id&&d.state==='conflict')?'版本衝突 · 本機草稿保留':'本機變更 · 待同步';
  const ours=localLinks(row.id);let same=false;
  if(ours.length){same=(!row.original||ours.some(x=>x.branch==='original'))&&(!row.four||ours.some(x=>x.branch==='four-string'));for(const m of ours){const src=m.branch==='original'?row.original:row.four;if(!src||await sha256(src.bytes)!==m.sha256){same=false;break}}}
@@ -81,10 +81,19 @@ async function renderSelection(sel){
   const src=row?.[k],head=cloud?.heads?.[b];if(!src&&!head)continue;const x=node('div',undefined,'version');x.append(node('strong',branchName(b)),node('p',head?'修訂 '+head.sequence+(src?' · 本機副本':' · 雲端'):'本機檔案'),node('p',src?.name??head.filename));$('versions').append(x)
  }
  setButtons(row,cloud);$('revision-list').hidden=true;$('pending').replaceChildren();
- for(const d of drafts.filter(x=>row&&x.localId===row.id&&x.state!=='committed')){
-  const e=node('div',undefined,'version');e.append(node('strong',branchName(d.request.branch)+' · '+({'pending':'待同步','conflict':'衝突','committing':'提交結果待確認','stage-unknown':'上傳結果待確認，請先核對'}[d.state]??'草稿')),node('p',d.request.filename+' · '+d.request.sha256.slice(0,12)+'…'));
+ for(const d of drafts.filter(x=>row&&x.localId===row.id&&!['committed','restarted'].includes(x.state))){
+  const e=node('div',undefined,'version');e.append(node('strong',branchName(d.request.branch)+' · '+({'pending':'待同步','conflict':'衝突','committing':'提交結果待確認','stage-unknown':'上傳結果待確認，請先核對','stage-retry':'暫存拒絕 · 可手動重試','abandoned':'已停止此同步 · 本機草稿保留'}[d.state]??'草稿')),node('p',d.request.filename+' · '+d.request.sha256.slice(0,12)+'…'));
   if(d.state==='conflict')e.append(button('查看衝突',()=>openConflict(d)));
-  else if(d.state!=='stage-unknown')e.append(button('手動同步',()=>confirmAction('確認同步',d.request.filename+'，僅送出已保存草稿。',null,()=>sendDraft(d.opId)),!canSend()));
+  else if(['stage-unknown','stage-retry'].includes(d.state)){
+   if(d.state==='stage-retry')e.append(button('手動同步',()=>confirmAction('確認重試','使用同一操作及已保存草稿，只在明確遭拒後重試。',null,()=>sendDraft(d.opId)),!canSend()));
+   e.append(button('核對上傳結果',()=>void reconcileUpload(d.opId,false),!canSend()),
+    button('停止此同步',()=>confirmAction('停止此同步','封存這次雲端操作；如已提交則核對收據。本機草稿不刪除，暫存保留至核准清理期限。',null,()=>reconcileUpload(d.opId,true)),!canSend()),
+    button('匯出保留草稿',()=>saveFile(d.bytes,d.request.filename)));
+  }else if(d.state==='abandoned'){
+   e.append(node('p','雲端操作已終止，暫存待安全清理；不會自動上傳。'),
+    button('以原草稿重新建立待同步',()=>confirmAction('重新建立待同步草稿','使用已凍結的原檔和版本條件，共用原本曲譜；只建立本機草稿，不會立即上傳。',null,async()=>{await store.restartDraft(d.opId,crypto.randomUUID(),true);await refresh();status('新待同步草稿已保留，尚未上傳。')}),busy),
+    button('匯出保留草稿',()=>saveFile(d.bytes,d.request.filename)));
+  }else e.append(button('手動同步',()=>confirmAction('確認同步',d.request.filename+'，僅送出已保存草稿。',null,()=>sendDraft(d.opId)),!canSend()));
   $('pending').append(e);
  }
  await renderList();
@@ -106,6 +115,17 @@ async function sendDraft(id){
  busy=true;summary();try{await syncDraft(store,api,id,true);status('已取得提交收據，正在核對雲端版本。')}catch(e){status(uiError(e),true);const d=await store.getDraft(id);if(d?.state==='conflict')openConflict(d)}
  finally{busy=false;await refresh({readCloud:true})}
 }
+async function reconcileUpload(id,stop){
+ if(!canSend())return;
+ busy=true;summary();let message,error=false;
+ try{
+  const result=await reconcileStage(store,api,id,true,stop);
+  if(result.state==='committed')message='已取得提交收據，正在核對雲端版本。';
+  else if(result.state==='abandoned')message='已確認同步終止；原草稿與暫存清理期限保留。';
+  else message='上傳結果仍未確認；不會重送。';
+ }catch(e){message=uiError(e);error=true;const d=await store.getDraft(id);if(d?.state==='conflict')openConflict(d)}
+ finally{busy=false;await refresh({readCloud:true});status(message,error)}
+}
 function saveDialog(){
  const row=active?.row,cloud=active?.cloud;if(!row)return;
  const ms=localLinks(row.id),orig=ms.find(x=>x.branch==='original');
@@ -114,6 +134,7 @@ function saveDialog(){
  const selectedCloud=cloud??remote.find(x=>x.scoreId===orig?.scoreId),inputs=orig?[branch.label]:[branch.label,record.label,song.label,rec.label];
  confirmAction('確認儲存至雲端','只處理所選 MusicXML 版本，其他本機譜不會自動上傳。四弦版須在原譜提交後另行儲存。',inputs,async()=>{
   const b=branch.input.value,source=b==='original'?row.original:row.four;if(!source)throw Error();
+  if((await store.drafts()).some(d=>d.localId===row.id&&d.request.branch===b&&['pending','stage-unknown','stage-retry','committing','abandoned'].includes(d.state))){status('已有此版本的保留草稿，請先使用原草稿的同步或核對操作。',true);return}
   const link=ms.find(x=>x.branch===b),prior=selectedCloud??orig;
   const picked=remote.find(x=>x.scoreId===record.input.value);
   const newRecording=record.input.value.startsWith('recording:')?remote.find(x=>x.songId===record.input.value.slice(10)):null;
@@ -184,6 +205,6 @@ async function start(){
  await refresh({readCloud:true});
  if(!enabled)status('雲端尚未啟用。這個版本僅在裝置保存，沒有 AWS 連線。');
 }
-addEventListener('offline',()=>{summary();if(active)setButtons(active.row,active.cloud)});addEventListener('online',()=>{summary();if(active)setButtons(active.row,active.cloud);status('網路已恢復。請由你手動同步，不會自動上傳。')});
+addEventListener('offline',()=>{summary();if(view==='selection'&&selected)void renderSelection(selected);else if(active)setButtons(active.row,active.cloud)});addEventListener('online',()=>{summary();if(view==='selection'&&selected)void renderSelection(selected);else if(active)setButtons(active.row,active.cloud);status('網路已恢復。請由你手動同步，不會自動上傳。')});
 setInterval(()=>{if(authorized&&!auth.token()){authorized=false;remote=[];selected=null;active=null;show('welcome');void refresh();status('登入已過期，本機與草稿仍保留。')}},1000);
 void start().catch(()=>status('無法開啟曲庫，原本的譜仍保留。',true));

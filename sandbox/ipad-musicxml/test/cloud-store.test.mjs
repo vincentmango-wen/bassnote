@@ -82,3 +82,54 @@ test('lost terminal conflict response reconciles the frozen draft without anothe
  });assert.deepEqual(result,{before:'committing',state:'conflict',code:'stale-head',current:true,bytes:[1,2,3],uploads:1,commits:1,reads:1,copy:[4,5,6],copyOf:true});
  }finally{await ctx.close()}
 });
+
+test('definitive staging rejection retries the same operation only by manual action',async()=>{
+ const ctx=await browser.newContext();try{const page=await ctx.newPage();await page.goto(base);
+ const r=await page.evaluate(async()=>{
+  const {saveScore}=await import('/storage.js'),{CloudStore,syncDraft}=await import('/cloud-store.js'),{ApiError}=await import('/cloud-api.js');
+  const store=new CloudStore(),op=crypto.randomUUID(),localId=await saveScore({original:{name:'one.musicxml',source:new Uint8Array([1,2,3])}});
+  await store.park(localId,'original',{opId:op,mode:'new',songId:crypto.randomUUID(),recordingId:crypto.randomUUID(),songTitle:'one',recordingLabel:'take',expectedRevision:null});
+  let begins=[],sends=0,commits=0;const d=await store.getDraft(op);
+  const api={request:async(path,method,body)=>{if(path==='/api/uploads'){begins.push(body.opId);return {uploadId:'up'}}if(path.endsWith('/commit')){commits++;return {opId:op,sha256:d.request.sha256,size:3,branch:'original',scoreId:'s',revisionId:'r1'}}},upload:async()=>{if(++sends===1)throw new ApiError(403,'upload-definitively-rejected');return 'pinned'}};
+  await syncDraft(store,api,op,true).catch(()=>{});const before=(await store.getDraft(op)).state;
+  await syncDraft(store,api,op,false).catch(()=>{});if(before==='stage-retry')await syncDraft(store,api,op,true);
+  return {before,sends,commits,same:begins.length===2&&begins.every(x=>x===op),state:(await store.getDraft(op)).state};
+ });assert.deepEqual(r,{before:'stage-retry',sends:2,commits:1,same:true,state:'committed'});
+ }finally{await ctx.close()}
+});
+test('unknown stage can be read, explicitly fenced and restarted from frozen bytes without automatic sending',async()=>{
+ const ctx=await browser.newContext();try{const page=await ctx.newPage();await page.goto(base);
+ const r=await page.evaluate(async()=>{
+  const {saveScore,loadSaved}=await import('/storage.js'),{CloudStore,syncDraft,reconcileStage}=await import('/cloud-store.js');
+  const store=new CloudStore(),op=crypto.randomUUID(),newOp=crypto.randomUUID(),localId=await saveScore({original:{name:'one.musicxml',source:new Uint8Array([1,2,3])},four:{name:'four.musicxml',source:new Uint8Array([4,5])}});
+  await store.park(localId,'original',{opId:op,mode:'new',songId:crypto.randomUUID(),recordingId:crypto.randomUUID(),songTitle:'one',recordingLabel:'take',expectedRevision:null});
+  let begins=0,sends=0,reads=0,stops=0,terminal=false;
+  const api={request:async(path,method,body)=>{if(path==='/api/uploads'){begins++;return {uploadId:'up'}}if(path.endsWith('/abandon')){if(body.uploadId!=='up')throw Error('bad upload');stops++;terminal=true;throw Error('stop response lost')}if(path==='/api/operations/'+op){reads++;return {state:terminal?'abandoned':'pending',receipt:null,cleanupAfter:99}}throw Error('unexpected write')},upload:async()=>{sends++;throw Error('lost')}};
+  await syncDraft(store,api,op,true).catch(()=>{});const first=(await store.getDraft(op)).state;
+  await syncDraft(store,api,op,true).catch(()=>{});
+  const available=typeof reconcileStage==='function';
+  if(!available)return {first,available};
+  await reconcileStage(store,api,op,true,false);const checked=(await store.getDraft(op)).state;
+  let guarded=false;try{await store.restartDraft(op,newOp,true)}catch{guarded=true}
+  await reconcileStage(store,api,op,true,true).catch(()=>{});const afterLost=(await store.getDraft(op)).state;
+  await reconcileStage(store,api,op,true,false);const final=(await store.getDraft(op)).state;
+  await saveScore({id:localId,original:{name:'one.musicxml',source:new Uint8Array([8,9])}});
+  const fresh=await store.restartDraft(op,newOp,true),again=await store.restartDraft(op,crypto.randomUUID(),true).catch(()=>null);
+  return {first,available,checked,guarded,afterLost,final,old:(await store.getDraft(op)).state,newState:fresh.state,bytes:[...fresh.bytes],four:[...fresh.fourSnapshot.bytes],local:[...(await loadSaved(localId)).original.bytes],begins,sends,reads,stops,again:again===null};
+ });assert.deepEqual(r,{first:'stage-unknown',available:true,checked:'stage-unknown',guarded:true,afterLost:'stage-unknown',final:'abandoned',old:'restarted',newState:'pending',bytes:[1,2,3],four:[4,5],local:[8,9],begins:1,sends:1,reads:3,stops:1,again:true});
+ }finally{await ctx.close()}
+});
+
+test('read-only unknown-stage reconciliation accepts a verified committed receipt without stop or resend',async()=>{
+ const ctx=await browser.newContext();try{const page=await ctx.newPage();await page.goto(base);
+ const r=await page.evaluate(async()=>{
+  const {saveScore}=await import('/storage.js'),{CloudStore,syncDraft,reconcileStage}=await import('/cloud-store.js');
+  const store=new CloudStore(),op=crypto.randomUUID(),localId=await saveScore({original:{name:'one.musicxml',source:new Uint8Array([1,2,3])}});
+  await store.park(localId,'original',{opId:op,mode:'new',songId:crypto.randomUUID(),recordingId:crypto.randomUUID(),songTitle:'one',recordingLabel:'take',expectedRevision:null});
+  const d=await store.getDraft(op),receipt={opId:op,sha256:d.request.sha256,size:3,branch:'original',scoreId:'s',revisionId:'r1'};
+  let reads=0,writes=0,sends=0;const api={request:async(path)=>{if(path==='/api/uploads'){writes++;return {uploadId:'up'}}if(path==='/api/operations/'+op){reads++;return {state:'committed',receipt}}writes++;throw Error('unexpected write')},upload:async()=>{sends++;throw Error('lost')}};
+  await syncDraft(store,api,op,true).catch(()=>{});await reconcileStage(store,api,op,true,true);
+  return {state:(await store.getDraft(op)).state,reads,writes,sends,links:(await store.links()).length};
+ });assert.deepEqual(r,{state:'committed',reads:1,writes:1,sends:1,links:1});
+ }finally{await ctx.close()}
+});

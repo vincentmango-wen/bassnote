@@ -59,6 +59,12 @@ The app SHALL preserve D-readable v1 rows and use additive sidecar storage for c
 - **WHEN** P2 is installed over D, goes offline during an operation, or the site rolls back to D and later returns to P2
 - **THEN** existing local bytes/export remain intact, complete shell and bytes govern readiness, pending intent is preserved and reconciled, and only a manual authenticated retry can send the same op.
 
+#### Scenario: Recover a failed or uncertain staging upload
+- **WHEN** a staging POST is definitively rejected by the exact signed endpoint
+- **THEN** preserve the frozen draft and permit only an explicit retry of the same operation; lost responses, timeouts and other ambiguous outcomes shall not resend.
+- **WHEN** the staging outcome remains uncertain
+- **THEN** offer authenticated status readback and a separately confirmed stop action that conditionally fences the exact upload, preserves any committed receipt, and retains local bytes and reserved usage until safe cleanup. Only a confirmed terminal status permits an explicit new local draft from the frozen bytes; creating it alone never uploads.
+
 #### Scenario: Confront a version conflict
 - **WHEN** the server returns a stale expected revision
 - **THEN** the local draft stays intact, cloud metadata may be compared read-only, export remains available and any copy is explicit and distinct; no automatic merge, discard or forced overwrite.
