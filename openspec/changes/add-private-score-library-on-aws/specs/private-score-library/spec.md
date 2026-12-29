@@ -29,6 +29,14 @@ The service SHALL issue bounded short-lived upload policies, validate pinned sta
 - **WHEN** bytes, format, checksum, owner, pinned version or size fail validation, or expected head is stale
 - **THEN** do not advance a branch or expose the upload; a stale head returns conflict and current revision while the local draft remains intact.
 
+#### Scenario: Validate a standard MusicXML DOCTYPE without external resolution
+- **WHEN** a supported score contains the D parser's allowlisted Recordare external MusicXML Partwise PUBLIC declaration
+- **THEN** cloud validation strips only that declaration from a temporary parser copy without fetching or resolving external resources, accepts otherwise valid XML, and preserves the source SHA-256, size and exported bytes.
+
+#### Scenario: Reject a disallowed XML declaration
+- **WHEN** an XML document contains an internal subset, an entity declaration, or a non-allowlisted or remaining DOCTYPE
+- **THEN** reject it before commit without external resolution, metadata/head advancement or mutation of the previous readable score.
+
 #### Scenario: Concurrent commits and lost response
 - **WHEN** two operations target the same base or the first response is lost
 - **THEN** only one same-branch head can advance; identical opId/fingerprint returns the original receipt after reconciliation; differing intent returns conflict, and expiration never silently creates a duplicate.
