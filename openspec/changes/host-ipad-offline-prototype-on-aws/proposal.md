@@ -27,3 +27,7 @@ Proposed affected app files limited to locale selector/locale-only wiring: sandb
 ## Approved P1-4 continuous reader revision (December 29, 2026)
 
 The owner approved the fixed-pane v2 mock in the private review thread at 13:36 Taipei time. The earlier measured-window revision remains the live B release; the new local candidate replaces its navigation model, not its source data or deployment. A viewport-sized score region scrolls independently of the web shell, with full-score Page layout and lazy notation rendering; jumping locates a bar without rendering another score. Keep the last readable view on failed replacement and report the actual shell version and safe update state. Only the local static reader UI, version reporting, tests and these OpenSpec artifacts may change. No new public assets, dependency, parser, persisted schema, real sync, account, release upload, PR, merge, infrastructure or expense. P1-4 physical validation is deferred to the agreed single new-candidate acceptance, not deemed complete.
+
+## Approved D revision: select a measure by tapping
+
+On December 29 Vincent approved a whole-measure tap-to-locate interaction within the fixed C score pane and a later C→D→C→D real release exercise instead of a separate B exercise. This revision changes local navigation only, not playback, score bytes, synchronization or AWS. The D candidate is local until separately approved for PR, merge, upload and switch.

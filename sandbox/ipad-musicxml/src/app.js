@@ -337,6 +337,44 @@ function navigate(bar) {
   }
   job.frame=requestAnimationFrame(complete);
 }
+// Treat only a short primary pointer gesture on the committed painted pane
+// as selection. Capture observation never prevents native scroll or zoom.
+let measureTap;
+const tapLimit=8, tapDuration=450;
+function cancelMeasureTap(){measureTap=undefined;}
+function measureAt(entry,x,y) {
+  const viewport=entry.pane.getBoundingClientRect(), c=canvas(entry)?.getBoundingClientRect();
+  if(!c||x<viewport.left||x>=viewport.right||y<viewport.top||y>=viewport.bottom)return;
+  for(let n=1;n<=entry.last;n++){
+    const b=screenBounds(entry,n,c);
+    if(b&&b.top>=viewport.bottom)break;
+    if(b&&x>=b.left&&x<b.right&&y>=b.top&&y<b.bottom&&painted(entry,n))return n;
+  }
+}
+function tapMoved(e,tap) {
+  return Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>tapLimit;
+}
+document.addEventListener('pointerdown',e=>{
+  if(measureTap){cancelMeasureTap();return;}
+  if(!view||candidate||!e.isPrimary||e.button!==0||!view.pane.contains(e.target))return;
+  const target=measureAt(view,e.clientX,e.clientY);
+  if(!target)return;
+  measureTap={entry:view,id:e.pointerId,target,x:e.clientX,y:e.clientY,top:view.pane.scrollTop,width:paneWidth(view.pane),since:performance.now()};
+},{capture:true,passive:true});
+document.addEventListener('pointermove',e=>{
+  if(measureTap&&e.pointerId===measureTap.id&&tapMoved(e,measureTap))cancelMeasureTap();
+},{capture:true,passive:true});
+document.addEventListener('pointerup',e=>{
+  const tap=measureTap;cancelMeasureTap();
+  if(!tap||tap.id!==e.pointerId||!e.isPrimary||tapMoved(e,tap)||performance.now()-tap.since>tapDuration||
+    view!==tap.entry||candidate||!view.pane.contains(e.target)||view.pane.scrollTop!==tap.top||
+    paneWidth(view.pane)!==tap.width||measureAt(view,e.clientX,e.clientY)!==tap.target)return;
+  navigate(tap.target);
+},{capture:true,passive:true});
+for(const name of ['pointercancel','contextmenu','wheel','scroll','visibilitychange'])
+  document.addEventListener(name,cancelMeasureTap,{capture:true,passive:true});
+window.addEventListener('blur',cancelMeasureTap);
+window.addEventListener('resize',cancelMeasureTap);
 $('jump').addEventListener('click',()=>navigate(Number($('measure').value)));
 $('measure').addEventListener('keydown',event=>{if(event.key==='Enter')$('jump').click();});
 $('top').addEventListener('click',()=>navigate(1));

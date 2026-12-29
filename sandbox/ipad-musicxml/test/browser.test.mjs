@@ -660,17 +660,17 @@ test('five cold and warm synthetic imports meet unchanged short and long timing 
 
 // The fixed previous release is an optional external, hash-verified local
 // test input; it is never added to the repo, build, or deployment ZIP.
-if(process.env.BASSNOTE_BASELINE_DIST)test('exact deployed B to continuous candidate to B preserves saved scores and offline bytes',async t=>{
+for(const [baselineDir,baselineVersion,continuousBaseline] of [[process.env.BASSNOTE_BASELINE_DIST,'75a36fe41c4d572f28fe5987',false],[process.env.BASSNOTE_C_BASELINE_DIST,'32a8c43e362fdc3e79ec55e5',true]]) if(baselineDir)test('exact deployed '+baselineVersion+' to candidate and rollback preserves saved scores and offline bytes',async t=>{
   const readRelease=async root=>{
     const names=(await readdir(root,{recursive:true,withFileTypes:true})).filter(x=>x.isFile()).map(x=>relative(root,join(x.parentPath,x.name)).split(sep).join('/')).sort();
     assert.equal(names.length,17);
     return new Map(await Promise.all(names.map(async n=>[n,await readFile(join(root,n))])));
   };
-  const baseline=await readRelease(process.env.BASSNOTE_BASELINE_DIST);
+  const baseline=await readRelease(baselineDir);
   const fresh=await readRelease(fileURLToPath(new URL('../dist/',import.meta.url)));
   const version=map=>map.get('shell.js').toString().match(/VERSION="([a-f0-9]+)"/)[1];
   const vb=version(baseline),vc=version(fresh);
-  assert.equal(vb,'75a36fe41c4d572f28fe5987');assert.notEqual(vb,vc);
+  assert.equal(vb,baselineVersion);assert.notEqual(vb,vc);
   releaseOverride=baseline;t.after(()=>{releaseOverride=undefined;});
   let {ctx,page}=await open(t);
   const original=await readFile(sample);
@@ -698,7 +698,7 @@ if(process.env.BASSNOTE_BASELINE_DIST)test('exact deployed B to continuous candi
     page=await ctx.newPage();await page.goto(origin);
     await page.waitForFunction(async k=>Boolean(navigator.serviceWorker.controller)&&(await caches.keys()).filter(x=>x.startsWith('bassnote-ipad-shell-')).join()===k,cacheKey(expected));
     await page.reload();
-    if(expected===vc)await page.locator('#version[data-page-version="'+vc+'"][data-active-version="'+vc+'"]').waitFor();
+    if(expected===vc||continuousBaseline)await page.locator('#version[data-page-version="'+expected+'"][data-active-version="'+expected+'"]').waitFor();
   };
   const verifySaved=async(continuous)=>{
     await libraryOpen(page);
@@ -717,12 +717,16 @@ if(process.env.BASSNOTE_BASELINE_DIST)test('exact deployed B to continuous candi
     await page.locator('#score[data-first-note="3:7:4"] svg').first().waitFor();
     assert.deepEqual(await download(page),four);
   };
-  await switchRelease(fresh,vc,false);
+  await switchRelease(fresh,vc,continuousBaseline);
   await ctx.setOffline(true);let reads=networkReads;await verifySaved(true);assert.equal(networkReads,reads);
   await ctx.setOffline(false);
   await switchRelease(baseline,vb,true);
-  await ctx.setOffline(true);reads=networkReads;await verifySaved(false);assert.equal(networkReads,reads);
-  console.log('V2 EXACT B/C/B '+vb+' '+vc+' '+vb+' SHA-256 exports equal (3/3 each)');
+  await ctx.setOffline(true);reads=networkReads;await verifySaved(continuousBaseline);assert.equal(networkReads,reads);
+  if(continuousBaseline){
+    await ctx.setOffline(false);await switchRelease(fresh,vc,true);
+    await ctx.setOffline(true);reads=networkReads;await verifySaved(true);assert.equal(networkReads,reads);
+  }
+  console.log('EXACT release loop '+vb+' '+vc+' '+vb+(continuousBaseline?' '+vc:'')+' SHA-256 exports equal (3/3 each)');
 });
 
 test('a jump superseding a pending resize retains the new viewport width',async t=>{
@@ -738,4 +742,106 @@ test('a jump superseding a pending resize retains the new viewport width',async 
  assert.equal(await page.evaluate(()=>{const pane=document.querySelector('#score .score-pane:not(.render-candidate)');return pane.querySelector('.score-surface').offsetWidth===pane.clientWidth;}),true);
  assert.equal(await visibleTarget(page,49),true);
  assert.deepEqual(await download(page),bytes);
+});
+
+// Coordinates from the renderer's public bounds; not a test-only DOM button.
+async function barPoint(page,n) {
+  return page.evaluate(n=>{
+    const api=layoutProbe.apis.at(-1);
+    const pane=document.querySelector('#score .score-pane:not(.render-candidate)');
+    const r=pane.querySelector('.at-surface').getBoundingClientRect();
+    const b=api.boundsLookup.findMasterBarByIndex(n-1).realBounds;
+    const p=pane.getBoundingClientRect();
+    const left=Math.max(r.left+b.x,p.left+2),right=Math.min(r.left+b.x+b.w,p.right-2);
+    const top=Math.max(r.top+b.y,p.top+2),bottom=Math.min(r.top+b.y+b.h,p.bottom-2);
+    if(right<=left||bottom<=top)throw Error('bar not visible: '+n);
+    return {x:(left+right)/2,y:(top+bottom)/2};
+  },n);
+}
+async function tapBar(page,n,device='mouse') {
+  const p=await barPoint(page,n), prior=Number(await page.locator('#score').getAttribute('data-completed'));
+  if(device==='touch')await page.touchscreen.tap(p.x,p.y);else await page.mouse.click(p.x,p.y);
+  await page.waitForFunction(({n,prior})=>{const d=document.querySelector('#score').dataset;return +d.completed>prior&&+d.start===n;},{n,prior});
+  assert.equal(await page.locator('#measure').inputValue(),String(n));
+  assert.equal(await visibleTarget(page,n),true);
+}
+test('direct measure click locates the painted measure without re-layout',async t=>{
+  const {page}=await open(t);await instrumentLayout(page);
+  const bytes=await loadFixture(page,208);await jumpTo(page,24);
+  const prior=await page.evaluate(()=>[layoutProbe.calls,layoutProbe.layouts]);
+  const frame=await page.locator('#score').boundingBox();
+  await tapBar(page,23);await tapBar(page,24);
+  await jumpTo(page,208);await tapBar(page,208);
+  assert.deepEqual(await page.evaluate(()=>[layoutProbe.calls,layoutProbe.layouts]),prior);
+  assert.deepEqual(await page.locator('#score').boundingBox(),frame);
+  assert.deepEqual(await download(page),bytes);
+});
+test('direct measure touch locates while long press, drag, multi-touch and cancellation do not',async t=>{
+  const ctx=await browser.newContext({locale:'zh-TW',viewport:{width:810,height:1080},hasTouch:true,isMobile:true,acceptDownloads:true});
+  t.after(()=>ctx.close());const page=await ctx.newPage();await page.goto(origin);page.setDefaultTimeout(5000);
+  await instrumentLayout(page);await loadFixture(page,208);await jumpTo(page,24);
+  await tapBar(page,23,'touch');
+  const p=await barPoint(page,24), prior=await page.locator('#score').getAttribute('data-completed');
+  await page.mouse.move(p.x,p.y);await page.mouse.down();await page.waitForTimeout(550);await page.mouse.up();
+  await page.mouse.move(p.x,p.y);await page.mouse.down();await page.mouse.move(p.x+24,p.y+24,{steps:4});await page.mouse.up();
+  const pointer=(type,id,x,y,primary)=>({type,id,x,y,primary});
+  for(const events of [
+    [pointer('pointerdown',101,p.x,p.y,true),pointer('pointerdown',102,p.x+10,p.y,false),pointer('pointerup',102,p.x+10,p.y,false),pointer('pointerup',101,p.x,p.y,true)],
+    [pointer('pointerdown',103,p.x,p.y,true),pointer('pointercancel',103,p.x,p.y,true),pointer('pointerup',103,p.x,p.y,true)]
+  ])await page.evaluate(events=>{const pane=document.querySelector('#score .score-pane:not(.render-candidate)');for(const e of events)pane.dispatchEvent(new PointerEvent(e.type,{bubbles:true,pointerId:e.id,pointerType:'touch',isPrimary:e.primary,button:0,clientX:e.x,clientY:e.y}));},events);
+  await page.waitForTimeout(150);assert.equal(await page.locator('#score').getAttribute('data-completed'),prior);
+  await tapBar(page,24,'touch');
+});
+
+for(const [kind,bar] of [['rest-only','<measure number="2"><note><rest measure="yes"/><duration>16</duration><type>whole</type></note></measure>'],['empty','<measure number="2"></measure>']])test('direct measure selection handles a '+kind+' bar, orientation and four-string branch',async t=>{
+  const {page}=await open(t);await instrumentLayout(page);
+  const xml=(await readFile(sample,'utf8')).replace(/<measure number="2">[\s\S]*?<\/measure>/,bar);
+  const bytes=Buffer.from(xml);
+  await page.locator('#file').setInputFiles({name:'rest.musicxml',mimeType:'application/xml',buffer:bytes});await ready(page);
+  const prior=Number(await page.locator('#score').getAttribute('data-completed')), p=await barPoint(page,2);
+  await page.mouse.click(p.x,p.y);
+  await page.waitForFunction(prior=>{const d=document.querySelector('#score').dataset;return +d.completed>prior&&d.start==='2';},prior);
+  assert.equal(await page.locator('#measure').inputValue(),'2');
+  assert.deepEqual(await download(page),bytes);
+  await page.locator('#sample').click();await page.locator('#score[data-first-note="4:0:4"]').waitFor();
+  await page.locator('#four').click();await page.locator('#score[data-first-note="3:7:4"]').waitFor();
+  await page.setViewportSize({width:1180,height:820});
+  await page.waitForFunction(()=>{const pane=document.querySelector('#score .score-pane:not(.render-candidate)');return pane.querySelector('.score-surface').offsetWidth===pane.clientWidth;});
+  await tapBar(page,2);
+  assert.equal(await page.locator('#four').getAttribute('aria-pressed'),'true');
+});
+
+test('direct measure ignores scroll, gaps and stale gestures; newest tap survives offline',async t=>{
+  const {ctx,page}=await open(t);await instrumentLayout(page);
+  const bytes=await loadFixture(page,208);await jumpTo(page,24);
+  const pane=page.locator('#score .score-pane:not(.render-candidate)');
+  const initial=await page.locator('#score').getAttribute('data-completed');
+  const p=await barPoint(page,24);
+  // Moving the pane while a pointer is held invalidates even unchanged screen coordinates.
+  await page.mouse.move(p.x,p.y);await page.mouse.down();
+  await pane.evaluate(e=>e.scrollTop+=34);await page.waitForTimeout(80);await page.mouse.up();
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator('#score').getAttribute('data-completed'),initial);
+  await jumpTo(page,24);
+  const prior=await page.locator('#score').getAttribute('data-completed');
+  // A click in the pane side-padding, outside every actual bar bound, is inert.
+  const gap=await pane.evaluate(e=>{const r=e.getBoundingClientRect();return {x:r.left+1,y:r.top+6};});
+  await page.mouse.click(gap.x,gap.y);await page.waitForTimeout(100);
+  assert.equal(await page.locator('#score').getAttribute('data-completed'),prior);
+  // Dispatch two complete intentional gestures in a single task so only the
+  // last target can complete; the real input remains accessible.
+  const p23=await barPoint(page,23),p24=await barPoint(page,24);
+  await page.evaluate(points=>{
+    for(const [i,p] of points.entries()){
+      const target=document.elementFromPoint(p.x,p.y);
+      for(const type of ['pointerdown','pointerup'])target.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:50+i,pointerType:'mouse',isPrimary:true,button:0,clientX:p.x,clientY:p.y}));
+    }
+  },[p23,p24]);
+  await page.waitForFunction(prior=>{const d=document.querySelector('#score').dataset;return +d.completed>+prior&&d.start==='24';},prior);
+  assert.equal(await page.locator('#measure').inputValue(),'24');
+  await page.locator('#save').click();await page.locator('#offline[data-state="ready"]').waitFor();
+  await ctx.setOffline(true);const reads=networkReads;
+  await page.reload();await instrumentLayout(page);await libraryOpen(page);
+  await page.getByRole('button',{name:'fixture-208.musicxml',exact:true}).click();await ready(page);await jumpTo(page,24);await tapBar(page,23);
+  assert.deepEqual(await download(page),bytes);assert.equal(networkReads,reads);
 });
