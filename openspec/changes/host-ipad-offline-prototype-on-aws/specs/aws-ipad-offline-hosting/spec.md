@@ -60,16 +60,26 @@ Owner approval SHALL be scoped to one gate. The project SHALL NOT incur unapprov
 - **WHEN** a gate lacks separate owner authorization
 - **THEN** only authorized planning/read-only/local candidate work occurs, no external mutation/PR, merge, provisioning, deployment, charge or data upload. Warn at $1 and pause/review at $3, $5 baseline reserve is not authority to spend. Cloudflare and B2/Lab stay unchanged.
 
-### Requirement: Render measure windows without losing the last readable score
+### Requirement: Fixed score pane with continuously laid-out local TAB
 
-The local viewer SHALL preserve the 12-target-measure navigation stride and source bytes. It SHALL include required earlier tie origins within the existing bounded score, report the actual rendered range separately from the requested target and not silently omit dependencies.
+The application SHALL display one full-score Page layout (up to the existing 600-measure limit) using lazy notation mounting, independently scrolling inside a fixed viewport-sized score region. Score length SHALL NOT change the outer shell or pane geometry at the same viewport. Controls, keyboard focus and source bytes SHALL remain reachable and intact.
 
-#### Scenario: A measure window begins at an incoming tie
+#### Scenario: Compare short, long and stress scores
 
-- **WHEN** the user jumps to a measure whose tie origin precedes the target, including the synthetic target 24
-- **THEN** the renderer includes all necessary earlier context (23–35 for target 24), clips at the score end, preserves the requested target and unchanged MusicXML bytes, and the previous/next target changes by 12 measures.
+- **WHEN** the user imports the original synthetic 16, 208 or 600 measure score at the same supported viewport
+- **THEN** the pane rectangle SHALL remain unchanged; only its internal scroll extent changes, with no outer or horizontal overflow. The score renders the exact full measure range including ties across 23–24, preserving source bytes and original/four availability.
 
-#### Scenario: Failed or superseded rendering
+#### Scenario: Locate an unvisited or previously visible bar
 
-- **WHEN** a candidate rendering fails, a later jump supersedes it, or its completion width is obsolete
-- **THEN** the last successfully committed visible score and export remain intact until an actual render succeeds at the current width; an obsolete or failed callback cannot replace the committed view, and successful navigation clears error guidance. Physical Safari acceptance and unchanged timing thresholds remain separately required.
+- **WHEN** the user locates a valid measure, including 24 or untouched 208, or scrolls the pane manually
+- **THEN** the exact target's own SVG notation SHALL be visible inside the pane, highlighted on a jump, while the outer window stays still and the existing renderer and layout are reused. Timing runs from action to actual visible target paint, not merely a layout callback or offset. End-of-score clamping is allowed. Invalid targets do not move the committed view.
+
+#### Scenario: Replacing a score or changing orientation fails or is superseded
+
+- **WHEN** a candidate import/branch/resize fails, a later target supersedes an earlier target, or completion geometry is obsolete
+- **THEN** the last successfully rendered score and exact export remain until the candidate target has painted at current geometry; stale results do not replace it or claim successful navigation. Restore the logical visible target on orientation or branch change. Clear guidance after successful recovery.
+
+#### Scenario: A release is waiting
+
+- **WHEN** a complete successor installs while the prior shell is controlling the page
+- **THEN** the page and confirmed active version SHALL be distinguishable and normal close/reopen guidance provided; no automatic storage deletion or forced activation occurs. Offline readiness still requires exact locally saved bytes and complete controlling shell. Physical acceptance remains separate under existing thresholds.
