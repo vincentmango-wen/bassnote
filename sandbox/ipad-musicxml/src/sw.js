@@ -32,3 +32,10 @@ self.addEventListener('fetch',event=>{
     return await cache.match(url) ?? fetch(event.request);
   })());
 });
+
+// No activation command or personal data: answer only the current shell ID.
+self.addEventListener('message',event=>{
+  if(event.data?.type==='bassnote-shell-version'&&event.ports[0]) {
+    event.ports[0].postMessage({version:VERSION});
+  }
+});

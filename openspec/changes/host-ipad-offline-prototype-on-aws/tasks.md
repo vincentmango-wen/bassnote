@@ -44,3 +44,34 @@ P1-4 remains unchecked. The prior physical iPad run passed offline reopening and
 GREEN: Node 24.24.0 full sandbox suite in real Chromium 158.0.8127.0 (24/24: 19 browser, 5 Node; zero failures/skips) and official Playwright Linux WPE WebKit 27.2 (24/24, zero failures/skips). Both include 13 tie destinations and 26 adjacent controls, actual window bounds, target stride, last measure 208, recursive ties and invalid dependency bounds, failed render retention and recovery, stale callbacks and resize-at-completion, unchanged offline import/save/export, corrupt update and A/B/A. Root Python 58/58, root Node 5/5. The fixed local 17-path ZIP and manifest were deterministically repacked and compared byte-for-byte; only app.js, i18n.js, style.css and generated shell.js differ from the original release, including the same original fixture bytes.
 
 The physical 1064 ms jump is not reproduced or resolved by these tests. iPad Safari performance (including 24 and 208 repeated), heap where measurable, same-origin actual release activation and rollback, offline reopen 3/3 and exact exports must be reverified on device without relaxing the original acceptance. No new release has been uploaded or enabled; PR/merge/deploy and the later gates remain separately authorized.
+
+
+## P1-4 v2 continuous reader implementation plan (approved December 29)
+
+**Goal:** One viewport-sized score pane; score length changes its scroll extent, never the document.
+
+**Architecture:** alphaTab Page layout plus lazy chunks on a measurable independently scrollable candidate. Locate via full-score bar bounds, require painted target before success, keep old renderer transactional. Version query remains local-only.
+
+**Spec:** the fixed pane requirement and v2 design in this change. **Constraints:** Node 24, alphaTab 1.9, 17-path release, 4MiB/600 measures, zh-Hant; existing source/DB/cache integrity and performance/physical gates; no external actions.
+
+- [x] RED: fixed pane rectangle unchanged 16/208/600; document stays still; jump 1→208 exact target paint, full range/ties at all previous boundaries, stable renderer/layout counts, rapid 1→208→24, invalid target and EOF. Existing navigation tests explicitly replaced by equivalent full-range/target checks.
+- [x] GREEN: implement full-range layout and target-aware lazy readiness, independent candidate pane, viewport responsive layout, visible-bar state, transactional branch/resize and failure recovery in app/index/style/i18n. Preserve export, storage, and sync.
+- [x] RED/GREEN: active/waiting service-worker version feedback; no storage deletion/skipWaiting. Same-origin exact saved bytes during corrupt candidate and B→candidate→B. Preserve existing root and sandbox regression coverage.
+- [x] Verify real Chromium and Linux WPE WebKit at phone/iPad/desktop, 16/208/600 actual render, timing thresholds, source SHA, error recovery, offline tests and unchanged existing security constraints. Root Python/Node, strict OpenSpec, build, code review and deterministic 17-path ZIP/manifest twice. Physical iPad and AWS untouched.
+- [ ] Report fixed local candidate SHA and reviewer evidence. PR, merge, upload, activation, physical retest and P1-5 require separate owner approval.
+
+
+### P1-4 v2 local candidate evidence (December 29, 2026)
+
+Owner authorization: original private project thread at 13:36 Taipei; local design, development and verification only. Exact main source tree 4e0c1716d493cab18a11735f4b5711f7d9517ba3 at merged B commit 72709a5156f6e8f4a513bf1e4da4017c19b8800b. Isolated cloud checkout from the byte-identical source tree, pinned Node 24.24.0/alphaTab 1.9.0/Playwright 1.66.1. No private audio or score was used.
+
+TDD RED observed missing dedicated pane, missing worker-version feedback, failed lazy manual scroll recovery, missing fixed large-screen backup controls, and stale viewport width after jump during pending resize. GREEN: 31/31 each (26 real browser cases + 5 Node) on Chromium 158.0.8127.0 and Linux WPE WebKit 27.2; zero failures/skips, including exact deployed B → candidate → B loopback offline with all three byte-exact exports in both restored versions. All 13 tie destinations and adjacent controls, actual 23→24 curve, untouched 208 first-mount and warm return, 10 jumps with no new renderer or full layout, superseded 208→24, 16/208/600 identical geometry, 320/390/820/1180/1200 and 844×390 responsive controls, manual/keyboard scroll, orientation and branch preservation, failed replacement/lazy paint recovery, invalid target and EOF, corrupt cache candidate, safe version update, original storage and conflict/retry checks. Root Python 58/58 and Node 5/5, build twice, exact 17-path packaging and git diff check PASS; strict OpenSpec 9/9. Actual iPad on-screen keyboard, heap, latency, restored origin and 3/3 physical reopening remain unverified.
+
+Cloud operation-to-visible-target milliseconds (median/max, five cold then five warm):
+
+| Engine | 16 cold | 16 warm | 208 cold | 208 warm | 600 cold | 208 10 jumps max |
+| --- | --- | --- | --- | --- | --- | --- |
+| Chromium | 203/316 | 52/67 | 541/621 | 198/235 | 519 | 49 |
+| WPE WebKit | 554/732 | 90/248 | 552/570 | 155/179 | 379 | 49 |
+
+No thresholds weakened. 600 is a stress check, not a physical-device inference. Candidate shell version 32a8c43e362fdc3e79ec55e5. Deterministic ZIP 2,708,903 bytes SHA-256 3424520627dc62d3973bca05386303a3ae86310a3255ca773d21f90d4fde92fd; manifest 3,256 bytes SHA-256 70fd013afc4474484cb7480b8c4f7b341de8a40879f707e259bffa54be13e648. Independent rebuild/repack is byte-identical. 208 fixture remains separate, SHA-256 699a39e932086082c0be3f868f2ea3e8d317314dfecbb520c77b37b21ad7e69b. Only app.js, i18n.js, index.html, generated shell.js, style.css and sw.js differ in the ZIP from B. No PR, upload, deployment, AWS or P1-5/P2 changes; physical acceptance stays pending.

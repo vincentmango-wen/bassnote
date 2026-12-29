@@ -11,12 +11,13 @@
 <script type="module" src="./app.js"></script>
 </head>
 <body>
-<header><strong>BassNote</strong><span class="badge" data-copy="prototype"></span></header>
+<header><strong>BassNote</strong><span class="badge" data-copy="prototype"></span><button id="version" type="button"></button><button id="library-toggle" aria-controls="library" aria-expanded="false" data-copy="library"></button></header>
 <main>
-<aside class="panel"><h2 data-copy="library"></h2><p data-copy="private"></p><div id="saved"></div></aside>
+<p id="update-guidance" role="status" hidden>新版本已下載。請儲存樂譜，關閉此網站所有分頁再重開。</p>
+<aside class="panel" id="library"><h2 data-copy="library"></h2><p data-copy="private"></p><div id="saved"></div></aside>
 <section class="panel work">
-<h1 data-copy="heading"></h1><p data-copy="fileTip"></p>
-<div class="controls">
+<div class="import-heading"><h1 data-copy="heading"></h1><p data-copy="fileTip"></p></div>
+<div class="controls import-controls">
 <!-- iPadOS may gray out .musicxml if the native picker filters by file type. readScore validates the chosen file. -->
 <input id="file" type="file" hidden>
 <button id="pick" class="primary" data-copy="choose"></button>
@@ -26,21 +27,16 @@
 <p id="status" role="status" aria-live="polite"></p>
 <p id="error" role="alert" hidden></p>
 <section id="reader" hidden>
-<p class="badge" id="offline" data-copy="notReady"></p>
-<h2 id="title"></h2>
-<div class="controls">
-<button id="original" aria-pressed="true" data-copy="original"></button><button id="four" aria-pressed="false" data-copy="four" hidden></button>
-</div>
+<div class="reader-heading"><h2 id="title"></h2><p class="badge" id="offline" data-copy="notReady"></p></div>
 <div class="controls navigation">
+<button id="original" aria-pressed="true" data-copy="original"></button><button id="four" aria-pressed="false" data-copy="four" disabled></button>
+
 <label for="measure" data-copy="measure"></label><input id="measure" type="number" inputmode="numeric" min="1" value="1">
-<button id="jump" data-copy="jump"></button><button id="prev" data-copy="prev"></button><button id="next" data-copy="next"></button>
+<button id="jump" data-copy="jump"></button><button id="top" data-copy="top"></button>
 </div>
 <p id="timing" role="status" aria-live="polite"></p>
 <div id="score" tabindex="0" role="region"></div>
-<div class="controls"><button id="backup" class="primary" data-copy="backup"></button><button id="save" data-copy="save"></button><button id="recheck" data-copy="recheck"></button></div>
-</section>
-</section>
-</main>
+<div class="reader-footer"><div id="footer-actions"></div><details id="tools"><summary data-copy="more"></summary><div class="tools-menu"><div id="menu-actions"><div class="controls" id="primary-actions"><button id="backup" class="primary" data-copy="backup"></button><button id="save" data-copy="save"></button><button id="recheck" data-copy="recheck"></button></div></div>
 <section id="sync" class="panel" hidden aria-labelledby="sync-heading">
 <h2 id="sync-heading" data-copy="simulation"></h2>
 <p class="badge" data-copy="simulated"></p>
@@ -50,5 +46,9 @@
 <button id="keep-local" data-copy="keepLocal"></button><button id="sync-backup" data-copy="backup"></button>
 </div>
 </section>
+</div></details></div>
+</section>
+</section>
+</main>
 </body>
 </html>
