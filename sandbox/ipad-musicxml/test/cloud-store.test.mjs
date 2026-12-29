@@ -65,3 +65,20 @@ test('conflict copy uses frozen original/four and explicit name, leaves previous
  });assert.deepEqual(result,{name:'My copy',original:[1,2],four:[3,4],old:[9,9],state:'conflict',distinct:true});
  }finally{await ctx.close()}
 });
+
+test('lost terminal conflict response reconciles the frozen draft without another upload or commit',async()=>{
+ const ctx=await browser.newContext();try{const page=await ctx.newPage();await page.goto(base);
+ const result=await page.evaluate(async()=>{
+  const {saveScore,loadSaved}=await import('/storage.js'),{CloudStore,syncDraft}=await import('/cloud-store.js');
+  const id=await saveScore({original:{name:'one.musicxml',source:new Uint8Array([1,2,3])},four:{name:'four.musicxml',source:new Uint8Array([4,5,6])}});
+  const store=new CloudStore(),op=crypto.randomUUID(),scoreId=crypto.randomUUID(),latest=crypto.randomUUID();
+  await store.park(id,'original',{opId:op,mode:'revise',songId:crypto.randomUUID(),recordingId:crypto.randomUUID(),scoreId,songTitle:'one',recordingLabel:'take',expectedRevision:crypto.randomUUID()});
+  let uploads=0,commits=0,reads=0;const api={request:async(path)=>{if(path==='/api/uploads')return {uploadId:'up'};if(path.endsWith('/commit')){commits++;throw Error('lost HTTP response')}if(path==='/api/operations/'+op){reads++;return {state:'rejected',receipt:null,rejection:{code:'stale-head',current:latest}}}throw Error('unexpected request')},upload:async()=>{uploads++;return 'pinned'}};
+  await syncDraft(store,api,op,true).catch(()=>{});const before=(await store.getDraft(op)).state;
+  await syncDraft(store,api,op,true).catch(()=>{});const d=await store.getDraft(op);
+  await syncDraft(store,api,op,true).catch(()=>{});
+  const copy=d.state==='conflict'?await store.copyDraft(op,'Kept copy',crypto.randomUUID()):null;
+  return {before,state:d.state,code:d.conflict?.code??null,current:d.conflict?.current===latest,bytes:[...d.bytes],uploads,commits,reads,copy:copy?[...(await loadSaved(copy.localId)).four.bytes]:null,copyOf:copy?.draft.request.copyOf===scoreId};
+ });assert.deepEqual(result,{before:'committing',state:'conflict',code:'stale-head',current:true,bytes:[1,2,3],uploads:1,commits:1,reads:1,copy:[4,5,6],copyOf:true});
+ }finally{await ctx.close()}
+});

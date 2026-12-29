@@ -1,7 +1,9 @@
 import {sha256} from './cloud-auth.js';
+import {ApiError} from './cloud-api.js';
 import {loadSaved,saveScore} from './storage.js';
 const DB='bassnote-p2-library',STORE='entries';
 const fail=code=>new Error(code);
+const conflictCodes=['stale-head','stale-metadata','duplicate','score-deleted'];
 const branchKey=b=>b==='original'?'original':b==='four-string'?'four':null;
 function database(){return new Promise((resolve,reject)=>{
  const r=indexedDB.open(DB,2);
@@ -112,12 +114,16 @@ export async function syncDraft(store,api,id,manual){
   }else if(d.state==='committing'){
    const status=await api.request('/api/operations/'+encodeURIComponent(id));
    if(status.state==='committed')return store.recordReceipt(id,status.receipt);
+   if(status.state==='rejected'&&conflictCodes.includes(status.rejection?.code)){
+    const {code,current,scoreId}=status.rejection;
+    throw new ApiError(409,code,{current,scoreId});
+   }
    if(status.state!=='pending')throw fail('operation-terminal');
   }else throw fail('unexpected-draft-state');
   const rec=await api.request('/api/uploads/'+encodeURIComponent(d.uploadId)+'/commit','POST',{opId:id,pinnedVersionId:d.pinnedVersionId});
   return store.recordReceipt(id,rec);
  }catch(e){
-  if(e.status===409&&['stale-head','stale-metadata','duplicate','score-deleted'].includes(e.code))await store.conflict(id,{code:e.code,...e.detail});
+  if(e.status===409&&conflictCodes.includes(e.code))await store.conflict(id,{code:e.code,...e.detail});
   throw e;
  }
 }

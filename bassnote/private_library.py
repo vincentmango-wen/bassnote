@@ -178,7 +178,10 @@ class Library:
     def op_status(self,op):
         x=self.op(op)
         if not x:fail(404,"operation-not-found")
-        return {"state":x["state"],"receipt":x.get("receipt")}
+        status={"state":x["state"],"receipt":x.get("receipt")}
+        if x["state"]=="rejected":
+            status["rejection"]=x.get("rejection",{"code":x.get("reason")})
+        return status
     def check_prior(self,op,fp):
         prior=self.op(op)
         if prior and prior["fingerprint"]!=fp:fail(409,"operation-mismatch")
@@ -285,7 +288,14 @@ class Library:
                     add.append(Write("SCORE#"+r["copyOf"]+"#META",version(parent),CHECK))
                 m={"scoreId":sid,"recordingId":r["recordingId"],"songId":r["songId"],"title":r.get("scoreTitle",r["songTitle"]),"songTitle":r["songTitle"],"recordingLabel":r["recordingLabel"],"filename":r["filename"],"sourceKey":key,"sourceVersionId":v,"sourceSha256":r["sha256"],"sourceSize":r["size"],"createdAt":self.now(),"deletedAt":None,"restoreUntil":None,"copyOf":r.get("copyOf")}
                 active_count=(song or {}).get("activeScores",0)
-                if active_count==0:q["songs"]+=1
+                if active_count==0:
+                    # The last active score may have been deleted after begin().
+                    # Count all other reservations, and replace (not double count)
+                    # this operation's original reservation. QUOTA and SONG versions
+                    # participate in the same conditional transaction below.
+                    if q["songs"]+q["reservedSongs"]-a["reserveSong"]+1>=self.max_songs:
+                        fail(409,"usage-review-required")
+                    q["songs"]+=1
                 add.extend([Write(mk,None,m),Write(sk,version(song),{"title":r["songTitle"],"activeScores":active_count+1}),Write(rk,version(rec),{"recordingId":r["recordingId"],"label":r["recordingLabel"]})])
                 if not d:add.append(Write(dk,None,{"scoreId":sid}))
             else:
@@ -307,7 +317,10 @@ class Library:
         fail(503,"pending-reconciliation")
     def reject(self,a,key,v,code,**details):
         op=a["request"]["opId"];u=self.get("UPLOAD#"+a["uploadId"])
-        self.txn([Write("OP#"+op,version(a),{**value(a),"state":"rejected","canonicalKey":key,"canonicalVersion":v,"rejectedAt":self.now(),"reason":code}),Write("UPLOAD#"+a["uploadId"],version(u),{**value(u),"state":"rejected"})])
+        # Persist only the conflict code and the owner-scoped identifiers needed
+        # by the preserved-draft UI, even if the HTTP 409 is lost.
+        rejection={"code":code,**{k:details[k] for k in ("current","scoreId") if k in details}}
+        self.txn([Write("OP#"+op,version(a),{**value(a),"state":"rejected","canonicalKey":key,"canonicalVersion":v,"rejectedAt":self.now(),"reason":code,"rejection":rejection}),Write("UPLOAD#"+a["uploadId"],version(u),{**value(u),"state":"rejected"})])
         fail(409,code,**details)
     def cleanup_rejected(self,op_id):
         # Terminal operation is fenced. Reclaim only after a day of grace,

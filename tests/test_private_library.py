@@ -96,6 +96,39 @@ class PrivateLibraryTests(unittest.TestCase):
   self.assertTrue(self.svc.cleanup_rejected(req2["opId"]))
   self.assertEqual(len(self.svc.revisions(a["scoreId"],"original")),2)
   self.expect_error(409,lambda:self.svc.commit(u2["uploadId"],req2["opId"],v2))
+ def test_lost_stale_commit_response_has_durable_rejection_details(self):
+  r=self.req();a=self.upload(r)
+  r1={**r,"opId":uid(),"mode":"revise","scoreId":a["scoreId"],"expectedRevision":a["revisionId"]}
+  r2={**r1,"opId":uid()}
+  u1,v1=self.upload(r1,commit=False);u2,v2=self.upload(r2,commit=False)
+  newest=self.svc.commit(u1["uploadId"],r1["opId"],v1)
+  with self.assertRaises(LibraryError) as err:self.svc.commit(u2["uploadId"],r2["opId"],v2)
+  self.assertEqual(err.exception.code,"stale-head")
+  self.assertEqual(self.svc.op_status(r2["opId"]),{"state":"rejected","receipt":None,"rejection":{"code":"stale-head","current":newest["revisionId"]}})
+  self.now+=86400;self.assertTrue(self.svc.cleanup_rejected(r2["opId"]))
+  self.assertEqual(self.svc.op_status(r2["opId"])["rejection"],{"code":"stale-head","current":newest["revisionId"]})
+  self.assertEqual(len(self.svc.revisions(a["scoreId"],"original")),2)
+ def test_unreserved_reactivation_respects_active_and_reserved_song_limit(self):
+  self.svc.max_songs=3
+  original=self.req();a=self.upload(original);self.upload(self.req())
+  delayed=self.req(songId=original["songId"])
+  u,v=self.upload(delayed,commit=False)
+  self.assertEqual(self.svc.op(delayed["opId"])["reserveSong"],0)
+  self.svc.delete_score(a["scoreId"],uid(),self.svc.get_score(a["scoreId"])["metadataVersion"])
+  third=self.req();u3,v3=self.upload(third,commit=False)
+  # Even a pending reservation must be counted rather than consumed by this upload.
+  with self.assertRaises(LibraryError) as err:self.svc.commit(u["uploadId"],delayed["opId"],v)
+  self.assertEqual(err.exception.code,"usage-review-required")
+  self.assertEqual(self.svc.op_status(delayed["opId"])["state"],"pending")
+  self.assertEqual(self.repo.get("QUOTA")["songs"],1)
+  b=self.svc.commit(u3["uploadId"],third["opId"],v3)
+  with self.assertRaises(LibraryError) as err:self.svc.commit(u["uploadId"],delayed["opId"],v)
+  self.assertEqual(err.exception.code,"usage-review-required")
+  self.assertEqual(self.svc.list_scores()["usage"]["activeSongs"],2)
+  self.svc.delete_score(b["scoreId"],uid(),self.svc.get_score(b["scoreId"])["metadataVersion"])
+  self.svc.commit(u["uploadId"],delayed["opId"],v)
+  self.assertEqual(self.svc.list_scores()["usage"]["activeSongs"],2)
+  self.assertEqual(self.repo.get("QUOTA")["reservedSongs"],0)
  def test_first_pinned_version_stays_frozen_on_unknown_commit(self):
   r=self.req();u,v=self.upload(r,commit=False)
   original=self.repo.transact
