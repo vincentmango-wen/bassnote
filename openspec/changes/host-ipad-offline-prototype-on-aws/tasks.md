@@ -75,3 +75,22 @@ Cloud operation-to-visible-target milliseconds (median/max, five cold then five 
 | WPE WebKit | 554/732 | 90/248 | 552/570 | 155/179 | 379 | 49 |
 
 No thresholds weakened. 600 is a stress check, not a physical-device inference. Candidate shell version 32a8c43e362fdc3e79ec55e5. Deterministic ZIP 2,708,903 bytes SHA-256 3424520627dc62d3973bca05386303a3ae86310a3255ca773d21f90d4fde92fd; manifest 3,256 bytes SHA-256 70fd013afc4474484cb7480b8c4f7b341de8a40879f707e259bffa54be13e648. Independent rebuild/repack is byte-identical. 208 fixture remains separate, SHA-256 699a39e932086082c0be3f868f2ea3e8d317314dfecbb520c77b37b21ad7e69b. Only app.js, i18n.js, index.html, generated shell.js, style.css and sw.js differ in the ZIP from B. No PR, upload, deployment, AWS or P1-5/P2 changes; physical acceptance stays pending.
+
+## D measure selection implementation plan (approved December 29)
+
+**Goal:** Select any visible painted measure with an intentional tap, without disrupting scrolling or the fixed reader.
+
+**Architecture:** whole-measure bounds and primary pointer gesture discrimination, then reuse navigate(). No new dependencies or rendering path.
+
+**Spec:** D measure selection requirement/design above. **Constraints:** unchanged C thresholds, 17 path ZIP, zh-Hant, 4MiB/600 measures; no provider, upload, PR, deployment, P1-5.
+
+- [x] RED: browser click/tap selects target and marker/input, layout counts stable; reject movement, multi-touch, long press, cancellation, scroll and out-of-bounds; include empty/rest, 24/208, branch and rotation.
+- [x] GREEN: app.js committed pane gesture controller, reuse navigate, small zh-Hant hint if needed; preserve source, native scrolling and existing input.
+- [x] Verify actual C→D→C→D on loopback exact C release, offline all three byte-equal saved exports, exact active shell and no network reads.
+- [x] Run full Chromium/real WebKit, root Python/Node, strict OpenSpec and fixed repeated pack checks; report candidate, physical unverified; no external changes.
+
+### D fixed candidate evidence (December 29)
+
+Owner approved the D design in the original BassNote Slack thread; the three reviewed mock PNGs were delivered there. Exact main 06903920484871f824db79efc3bbaf163725a79b, source tree 11bf7010680b9c2896ba5b4ed025ca08f30fcf81. RED: actual measure click on C failed waiting for target completion. GREEN: real Chromium and Linux WPE WebKit full 35/35 each (30 browser + 5 Node); five targeted direct-measure scenarios on each, including two additional tests (37 unique checks per engine total, no failed or skipped final checks). Real pointer click/tap, rest-only and empty measure, 23/24 and last 208, no new renderer/layout, drag/long press/multiple pointers/cancel/scroll/outside, rapid selection, offline saved score/exact export, branch and rotation. Both engines verified exact C→D→C→D and B→D→B with three byte-identical exports per restored version, no offline network reads. No physical iPad claims: include native flick-scroll and first touch stopping momentum versus deliberate tap in real-device acceptance.
+
+Chromium 16 cold 201/257 ms, warm 51/76; 208 cold 416/500, warm 179/191; 600 cold 426; 10 navigation jumps max 35 ms. WPE WebKit 16 cold 610/682, warm 221/585; 208 cold 679/908, warm 391/607; 600 cold 512; 10 jumps max 61 ms. All unchanged thresholds passed. Python 58/58, root Node 5/5, OpenSpec strict 9/9 (pinned 2.4.1 CLI), build and independent deterministic 17-path ZIP/manifest byte comparison passed. Only app.js and generated shell.js changed in dist. D release version e03b8bbf80488112c4b3a555, ZIP 2710967 bytes SHA-256 9c6b34f014223e28ae592ceb676c40a027df7e1b78dd184565c3e8f6e45a5532; manifest 3256 bytes SHA-256 fe16a1c65aa5b5c742899a327f05384c492b8d140b56044a81c01343428f4b3a. No PR, upload, deployment, AWS or P1-5/P2 changes. Wait for separate PR authorization.

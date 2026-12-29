@@ -83,3 +83,17 @@ The application SHALL display one full-score Page layout (up to the existing 600
 
 - **WHEN** a complete successor installs while the prior shell is controlling the page
 - **THEN** the page and confirmed active version SHALL be distinguishable and normal close/reopen guidance provided; no automatic storage deletion or forced activation occurs. Offline readiness still requires exact locally saved bytes and complete controlling shell. Physical acceptance remains separate under existing thresholds.
+
+### Requirement: Tap a visible measure to locate it
+
+The fixed score pane SHALL allow one primary tap or click on a currently painted measure's actual bounds, including a rest or intentionally empty measure, to select the 1-based measure using existing navigation. Marker, input and status SHALL agree, and same-width selection SHALL NOT create a renderer or relayout the score.
+
+#### Scenario: Tap, not scroll
+
+- **WHEN** the user taps a measure without moving more than 8 CSS pixels and releases in at most 450 ms
+- **THEN** the pane locates the measure and marks its visible notation; swipes, drag, multiple pointers, wheel/scroll, long presses, outside bounds, stale candidates and cancellation SHALL NOT trigger tap navigation.
+
+#### Scenario: Release and recovery
+
+- **WHEN** the owner later activates D, rolls back to C and restores D at the same origin
+- **THEN** existing saved scores, version activation, offline reopening and original exported bytes SHALL remain intact. Local simulation is not physical Safari acceptance.
