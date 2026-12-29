@@ -59,3 +59,17 @@ Owner approval SHALL be scoped to one gate. The project SHALL NOT incur unapprov
 
 - **WHEN** a gate lacks separate owner authorization
 - **THEN** only authorized planning/read-only/local candidate work occurs, no external mutation/PR, merge, provisioning, deployment, charge or data upload. Warn at $1 and pause/review at $3, $5 baseline reserve is not authority to spend. Cloudflare and B2/Lab stay unchanged.
+
+### Requirement: Render measure windows without losing the last readable score
+
+The local viewer SHALL preserve the 12-target-measure navigation stride and source bytes. It SHALL include required earlier tie origins within the existing bounded score, report the actual rendered range separately from the requested target and not silently omit dependencies.
+
+#### Scenario: A measure window begins at an incoming tie
+
+- **WHEN** the user jumps to a measure whose tie origin precedes the target, including the synthetic target 24
+- **THEN** the renderer includes all necessary earlier context (23–35 for target 24), clips at the score end, preserves the requested target and unchanged MusicXML bytes, and the previous/next target changes by 12 measures.
+
+#### Scenario: Failed or superseded rendering
+
+- **WHEN** a candidate rendering fails, a later jump supersedes it, or its completion width is obsolete
+- **THEN** the last successfully committed visible score and export remain intact until an actual render succeeds at the current width; an obsolete or failed callback cannot replace the committed view, and successful navigation clears error guidance. Physical Safari acceptance and unchanged timing thresholds remain separately required.
