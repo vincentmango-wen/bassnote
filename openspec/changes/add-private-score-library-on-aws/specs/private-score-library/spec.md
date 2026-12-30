@@ -65,6 +65,14 @@ The app SHALL recover a lost begin response through authenticated status using t
 - **WHEN** the staging outcome remains uncertain
 - **THEN** offer authenticated status readback and a separately confirmed stop action that conditionally fences the exact upload, preserves any committed receipt, and retains local bytes and reserved usage until safe cleanup. Only a confirmed terminal status permits an explicit new local draft from the frozen bytes; creating it alone never uploads.
 
+#### Scenario: Recover a lost commit after the commit window
+- **WHEN** staging succeeded but the commit request did not arrive, and the pending operation can no longer commit
+- **THEN** the committing draft offers authenticated read-only reconciliation and a separately confirmed stop of its exact reservation. A winning receipt is preserved; only a confirmed terminal stop permits a new local draft from the frozen bytes, with no automatic or repeated upload.
+
+#### Scenario: Create an independent copy when the source was deleted
+- **WHEN** a revision is rejected because another device deleted its source score and the owner explicitly confirms a copy
+- **THEN** create a new independent song, recording and original score intent, with no deleted parent reference or old revision, preserving the original local draft and both frozen variants. Never restore or overwrite the deleted score; the four-string version remains local until its own explicit synchronization.
+
 #### Scenario: Confront a version conflict
 - **WHEN** the server returns a stale expected revision
 - **THEN** the local draft stays intact, cloud metadata may be compared read-only, export remains available and any copy is explicit and distinct; no automatic merge, discard or forced overwrite.

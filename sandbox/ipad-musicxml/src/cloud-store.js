@@ -81,7 +81,12 @@ export class CloudStore{
   const original=key==='original'?{name:d.request.filename,source:d.bytes}:{name:d.originalSnapshot.name,source:d.originalSnapshot.bytes};
   const four=key==='four'?{name:d.request.filename,source:d.bytes}:d.fourSnapshot?{name:d.fourSnapshot.name,source:d.fourSnapshot.bytes}:null;
   const localId=await saveScore({original,...(four?{four}:{})});
-  const intent={...d.request,opId,mode:'copy',copyOf:d.request.scoreId??d.conflict?.scoreId,scoreTitle:name,branch:'original',expectedRevision:null};
+  // A deleted source is not an active copy parent. Explicitly create an
+  // independent song/recording/score identity without reviving the old one.
+  const deleted=d.conflict?.code==='score-deleted';
+  const intent={...d.request,opId,mode:deleted?'new':'copy',scoreTitle:name,branch:'original',expectedRevision:null};
+  if(deleted){intent.songId=crypto.randomUUID();intent.recordingId=crypto.randomUUID();delete intent.copyOf}
+  else intent.copyOf=d.request.scoreId??d.conflict?.scoreId;
   delete intent.scoreId;delete intent.filename;delete intent.size;delete intent.sha256;
   const newDraft=await this.park(localId,'original',intent);
   return {localId,draft:newDraft};
@@ -127,7 +132,7 @@ async function applyOperationStatus(store,id,status){
 export async function reconcileStage(store,api,id,manual,stop=false){
  if(manual!==true)throw fail('manual-confirmation-required');
  const d=await store.getDraft(id);
- if(!d||!['pending','stage-unknown','stage-retry'].includes(d.state)||(d.state!=='pending'&&!d.uploadId))throw fail('unexpected-draft-state');
+ if(!d||!['pending','stage-unknown','stage-retry','committing'].includes(d.state)||(d.state!=='pending'&&!d.uploadId))throw fail('unexpected-draft-state');
  // First read: no upload, commit or new operation. A lost stop response can
  // be reconciled by repeating the read without repeating the write.
  const path='/api/operations/'+encodeURIComponent(id);

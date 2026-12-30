@@ -158,3 +158,70 @@ test('lost begin response recovers exact reserved upload, fences once and restar
  });assert.deepEqual(r,{absent:'not-started',before:'pending',noUploadId:true,checked:'pending',fixed:'abandoned',old:'restarted',newState:'pending',bytes:[1,2,3],four:[4,5],reads:4,begins:2,stops:1,sends:0});
  }finally{await ctx.close()}
 });
+
+test('expired lost commit can be read, explicitly stopped and restarted without another upload',async()=>{
+ const ctx=await browser.newContext();try{const page=await ctx.newPage();await page.goto(base);
+ const r=await page.evaluate(async()=>{
+  const {saveScore,loadSaved}=await import('/storage.js'),{CloudStore,syncDraft,reconcileStage}=await import('/cloud-store.js'),{ApiError}=await import('/cloud-api.js');
+  const store=new CloudStore(),op=crypto.randomUUID(),freshOp=crypto.randomUUID(),localId=await saveScore({original:{name:'one.musicxml',source:new Uint8Array([1,2,3])},four:{name:'four.musicxml',source:new Uint8Array([4,5])}});
+  await store.park(localId,'original',{opId:op,mode:'new',songId:crypto.randomUUID(),recordingId:crypto.randomUUID(),songTitle:'one',recordingLabel:'take',expectedRevision:null});
+  let begins=0,sends=0,commits=0,reads=0,stops=0,terminal=false,expired=false;
+  const expiresAt=Math.floor(Date.now()/1000)-86400;
+  const api={request:async(path,method='GET',body)=>{
+   if(path==='/api/uploads'){begins++;return {uploadId:'up'}}
+   if(path.endsWith('/commit')){commits++;if(expired)throw new ApiError(409,'operation-terminal-or-expired');throw Error('commit request never delivered')}
+   if(path==='/api/operations/'+op){if(method!=='GET')throw Error('status must be read-only');reads++;return terminal?{state:'abandoned',cleanupAfter:99}:{state:'pending',uploadId:'up',expiresAt}}
+   if(path.endsWith('/abandon')){if(method!=='POST'||body.uploadId!=='up')throw Error('wrong stop');stops++;terminal=true;throw Error('stop response lost')}
+   throw Error('unexpected request')
+  },upload:async()=>{sends++;return 'pinned'}};
+  await syncDraft(store,api,op,true).catch(()=>{});expired=true;await syncDraft(store,api,op,true).catch(()=>{});
+  const initial=(await store.getDraft(op)).state;
+  const result=await reconcileStage(store,api,op,true,false);
+  let premature=false;try{await store.restartDraft(op,freshOp,true)}catch{premature=true}
+  await reconcileStage(store,api,op,true,true).catch(()=>{});
+  const uncertain=(await store.getDraft(op)).state;
+  const confirmed=await reconcileStage(store,api,op,true,false);
+  await saveScore({id:localId,original:{name:'one.musicxml',source:new Uint8Array([9])}});
+  const fresh=await store.restartDraft(op,freshOp,true);
+  return {initial,checked:result.state,premature,uncertain,confirmed:confirmed.state,old:(await store.getDraft(op)).state,newState:fresh.state,bytes:[...fresh.bytes],four:[...fresh.fourSnapshot.bytes],local:[...(await loadSaved(localId)).original.bytes],begins,sends,commits,reads,stops};
+ });assert.deepEqual(r,{initial:'committing',checked:'pending',premature:true,uncertain:'committing',confirmed:'abandoned',old:'restarted',newState:'pending',bytes:[1,2,3],four:[4,5],local:[9],begins:1,sends:1,commits:2,reads:4,stops:1});
+ }finally{await ctx.close()}
+});
+
+test('committing stop reconciliation retains a receipt if commit won the race',async()=>{
+ const ctx=await browser.newContext();try{const page=await ctx.newPage();await page.goto(base);
+ const r=await page.evaluate(async()=>{
+  const {saveScore}=await import('/storage.js'),{CloudStore,syncDraft,reconcileStage}=await import('/cloud-store.js');
+  const store=new CloudStore(),op=crypto.randomUUID(),localId=await saveScore({original:{name:'one.musicxml',source:new Uint8Array([1,2,3])}});
+  const d=await store.park(localId,'original',{opId:op,mode:'new',songId:crypto.randomUUID(),recordingId:crypto.randomUUID(),songTitle:'one',recordingLabel:'take',expectedRevision:null});
+  const receipt={opId:op,sha256:d.request.sha256,size:3,branch:'original',scoreId:'s',revisionId:'r1'};
+  let reads=0,stops=0,sends=0,commits=0;
+  const api={request:async(path,method,body)=>{if(path==='/api/uploads')return {uploadId:'up'};if(path.endsWith('/commit')){commits++;throw Error('lost response')}if(path.endsWith('/abandon')){stops++;if(body.uploadId!=='up')throw Error('bad upload');return {state:'committed',receipt}}if(path==='/api/operations/'+op){reads++;return {state:'pending',uploadId:'up'}}throw Error('unexpected')},upload:async()=>{sends++;return 'pinned'}};
+  await syncDraft(store,api,op,true).catch(()=>{});
+  const fixed=await reconcileStage(store,api,op,true,true);
+  const restarted=await store.restartDraft(op,crypto.randomUUID(),true).catch(()=>null);
+  return {state:fixed.state,local:(await store.getDraft(op)).state,links:(await store.links()).length,reads,stops,sends,commits,restarted:restarted!==null};
+ });assert.deepEqual(r,{state:'committed',local:'committed',links:1,reads:1,stops:1,sends:1,commits:1,restarted:false});
+ }finally{await ctx.close()}
+});
+
+test('deleted parent conflict creates independent new original while preserving both frozen variants',async()=>{
+ const ctx=await browser.newContext();try{const page=await ctx.newPage();await page.goto(base);
+ const r=await page.evaluate(async()=>{
+  const {saveScore,loadSaved}=await import('/storage.js'),{CloudStore,syncDraft}=await import('/cloud-store.js'),{ApiError}=await import('/cloud-api.js'),{sha256}=await import('/cloud-auth.js');
+  const id=await saveScore({original:{name:'o.musicxml',source:new Uint8Array([1,2])},four:{name:'f.musicxml',source:new Uint8Array([3,4])}});
+  const store=new CloudStore(),op=crypto.randomUUID(),scoreId=crypto.randomUUID(),songId=crypto.randomUUID(),recordingId=crypto.randomUUID();
+  await store.park(id,'four-string',{opId:op,mode:'revise',songTitle:'Original song',recordingLabel:'Take',songId,recordingId,scoreId,expectedRevision:crypto.randomUUID()});
+  await syncDraft(store,{request:async path=>{if(path==='/api/uploads')return {uploadId:'up'};throw new ApiError(409,'score-deleted')},upload:async()=> 'pinned'},op,true).catch(()=>{});
+  await saveScore({id,original:{name:'o.musicxml',source:new Uint8Array([9,9])}});
+  const copy=await store.copyDraft(op,'Independent copy',crypto.randomUUID()),newRequest=copy.draft.request,original=await loadSaved(copy.localId),old=await store.getDraft(op);
+  // Submit only the new original using the unchanged API contract; parent IDs and copyOf cannot be reused.
+  let newBegins=0,newSends=0;
+  const newScore=crypto.randomUUID();
+  const api={request:async(path,method,body)=>{if(path==='/api/uploads'){newBegins++;if(body.mode!=='new'||body.scoreId!==undefined||body.copyOf!==undefined||body.expectedRevision!==null||body.recordingId===recordingId||body.songId===songId)throw Error('not independent');return {uploadId:'new-up'}}if(path.endsWith('/commit'))return {opId:newRequest.opId,sha256:newRequest.sha256,size:newRequest.size,branch:'original',scoreId:newScore,revisionId:'r1'};throw Error('unexpected')},upload:async()=>{newSends++;return 'new-pinned'}};
+  await syncDraft(store,api,newRequest.opId,true);
+  const links=await store.links(),d=await store.getDraft(newRequest.opId);
+  return {mode:newRequest.mode,copyOf:'copyOf'in newRequest,oldScore:'scoreId'in newRequest,base:newRequest.expectedRevision,title:newRequest.scoreTitle,branch:newRequest.branch,original:[...original.original.bytes],four:[...original.four.bytes],oldFrozen:[...old.bytes],oldState:old.state,oldCode:old.conflict.code,oldRow:[...(await loadSaved(id)).original.bytes],newState:d.state,hash:newRequest.sha256===await sha256(new Uint8Array([1,2])),newBegins,newSends,links:links.map(l=>({localId:l.localId===copy.localId,scoreId:l.scoreId===newScore,branch:l.branch}))};
+ });assert.deepEqual(r,{mode:'new',copyOf:false,oldScore:false,base:null,title:'Independent copy',branch:'original',original:[1,2],four:[3,4],oldFrozen:[3,4],oldState:'conflict',oldCode:'score-deleted',oldRow:[9,9],newState:'committed',hash:true,newBegins:1,newSends:1,links:[{localId:true,scoreId:true,branch:'original'}]});
+ }finally{await ctx.close()}
+});

@@ -51,3 +51,11 @@ Implementation remains local and secret-free. Baseline main c547e7f with exact r
 - [x] Build and run existing Python/Node/Chromium/WebKit suites plus P2 regressions. Validate actual CSS/focus/44px and fixed reader tests; preserve thresholds. Strict validation, exact artifact manifest and deterministic fixed ZIP; report only verified results and stop at any unresolved gate. PR remains separately approved.
 
 P2-1 offline evidence (2026-12-29): Python 80/80, root Node 5/5, app tests 47/47 per Chromium and WPE WebKit (full suite plus targeted reruns of final localhost TLS provider fixture and focus), no skipped local cases, OpenSpec 10/10. Exact D → P2 → D → P2 same-origin rollback and reactivation preserved 3/3 byte hashes each, new D save and P2 frozen outbox. Signed-out and offline fixtures used local synthetic data, no real AWS or Google. Timing gates unchanged. Physical iPad/Safari heap, AWS/Google credentials/permissions/deployment and resource costs remain unverified and belong to P2-2–P2-4. Public cloud config is null. Separate PR approval outstanding.
+
+
+## PR #18 review correction round 4 (owner approved 2026-12-30)
+
+- [x] Authority: owner-approved narrow scope in https://app.slack.com/archives/C0CTK0R7B9S/p1798594906135009. Reproduce committing recovery rejection and deleted-parent copy failure; preserve prior three rounds.
+- [x] Add status/confirmed stop/export to committing drafts with existing fence and receipt checks; independently create new original intent for received score-deleted conflicts, preserve frozen variants and previous draft. Extend real storage and local TLS UI regressions and in-memory server contract tests.
+- [x] Complete offline acceptance: Python 89/89, root Node 5/5, Chromium 56/56, WPE WebKit 56/56, OpenSpec strict 10/10. Three store RED failures and the old UI missing the readback control were reproduced before GREEN. No skipped cases or loosened thresholds; no live actions.
+- [ ] Verify immutable candidate, update only existing PR #18 and check CI/Codex; separately request owner merge approval. D stays live.
