@@ -53,7 +53,7 @@ test('local TLS simulated Google/API interaction: explicit upload, conflict copy
  const {createHash,randomUUID}=await import('node:crypto');const sha=createHash('sha256').update(bytes).digest('hex');
  for(const [width,height] of [[390,844],[820,1100],[1200,900]]){
  const ctx=await browser.newContext({viewport:{width,height},serviceWorkers:'block',acceptDownloads:true,ignoreHTTPSErrors:true});try{
-  const page=await ctx.newPage(),sid=randomUUID(),rid=randomUUID(),songId=randomUUID(),recordingId=randomUUID(),trashId=randomUUID(),recoveryOp=randomUUID(),commitRecoveryOp=randomUUID(),deletedOp=randomUUID(),missingOp=randomUUID(),recordingLabel='合成錄音';
+  const page=await ctx.newPage(),sid=randomUUID(),rid=randomUUID(),songId=randomUUID(),recordingId=randomUUID(),trashId=randomUUID(),recoveryOp=randomUUID(),commitRecoveryOp=randomUUID(),deletedOp=randomUUID(),missingOp=randomUUID(),staleCopyOp=randomUUID(),recordingLabel='合成錄音';
   let authNonce,authChallenge,authState,deleteDone=false,mode='duplicate',uploadReq=null,postCount=0,writes=0,copyTitle=null,unknown=0,stageAbandoned=false,stageReads=0,stageStops=0,stageReserved=false,commitReads=0,commitStops=0,commitAbandoned=false,deletedCopyTitle=null,missingBegins=0;
   const meta={scoreId:sid,title:'合成曲譜',songTitle:'合成曲譜',songId,recordingId,recordingLabel,metadataVersion:1,heads:{original:{revisionId:rid,sequence:1,filename:'synthetic.musicxml',sha256:sha,size:bytes.length}}};
   const cors={'Access-Control-Allow-Origin':A,'Access-Control-Allow-Headers':'Content-Type,Authorization','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Expose-Headers':'x-amz-version-id','Cache-Control':'no-store'};
@@ -84,14 +84,14 @@ test('local TLS simulated Google/API interaction: explicit upload, conflict copy
      writes++;uploadReq=req.postDataJSON();
      if(mode==='duplicate'){mode='copy';return json({error:'duplicate',scoreId:sid},409)}
      if(mode==='missing-parent'){missingBegins++;assert.equal(uploadReq.opId,missingOp);assert.equal(uploadReq.mode,'revise');return json({error:'score-not-found'},404)}
-     if(mode==='stage-recovery'){assert.equal(uploadReq.opId,recoveryOp);stageReserved=true;}else if(mode==='deleted-copy'){deletedCopyTitle=uploadReq.scoreTitle;assert.equal(uploadReq.mode,'new');assert.equal(uploadReq.branch,'original');assert.equal(uploadReq.copyOf,undefined);assert.equal(uploadReq.scoreId,undefined);assert.equal(uploadReq.expectedRevision,null);assert.notEqual(uploadReq.recordingId,recordingId);assert.notEqual(uploadReq.songId,songId)}else{copyTitle=uploadReq.scoreTitle;assert.equal(uploadReq.copyOf,sid);assert.equal(uploadReq.mode,'copy')}
+     if(mode==='stage-recovery'){assert.equal(uploadReq.opId,recoveryOp);stageReserved=true;}else if(mode==='deleted-copy'){deletedCopyTitle=uploadReq.scoreTitle;assert.equal(uploadReq.mode,'new');assert.equal(uploadReq.branch,'original');assert.equal(uploadReq.copyOf,undefined);assert.equal(uploadReq.scoreId,undefined);assert.equal(uploadReq.expectedRevision,null);assert.notEqual(uploadReq.recordingId,recordingId);assert.notEqual(uploadReq.songId,songId)}else{if(mode==='copy-retry'&&uploadReq.copyOf!==sid)return json({error:'invalid-id'},400);copyTitle=uploadReq.scoreTitle;assert.equal(uploadReq.copyOf,sid);assert.equal(uploadReq.mode,'copy')}
      return json({state:'pending',uploadId:'up',key:'library/test/staging/up',url:S+'/staging',maxBytes:uploadReq.size,fields:{key:'library/test/staging/up',success_action_status:'201','Content-Type':'application/xml','x-amz-checksum-algorithm':'SHA256','x-amz-checksum-sha256':Buffer.from(uploadReq.sha256,'hex').toString('base64')}});
     }
     if(path==='/api/operations/'+recoveryOp&&req.method()==='GET'){stageReads++;if(!stageReserved)return json({error:'operation-not-found'},404);return json({state:stageAbandoned?'abandoned':'pending',receipt:null,uploadId:'up',cleanupAfter:Math.floor(Date.now()/1000)+86400})}
     if(path==='/api/operations/'+recoveryOp+'/abandon'&&req.method()==='POST'){stageStops++;assert.deepEqual(req.postDataJSON(),{uploadId:'up'});stageAbandoned=true;return json({state:'abandoned',receipt:null,cleanupAfter:Math.floor(Date.now()/1000)+86400})}
     if(path==='/api/operations/'+commitRecoveryOp&&req.method()==='GET'){commitReads++;return json({state:commitAbandoned?'abandoned':'pending',receipt:null,uploadId:'commit-up',expiresAt:Math.floor(Date.now()/1000)-86400,cleanupAfter:Math.floor(Date.now()/1000)+86400})}
     if(path==='/api/operations/'+commitRecoveryOp+'/abandon'&&req.method()==='POST'){commitStops++;assert.deepEqual(req.postDataJSON(),{uploadId:'commit-up'});commitAbandoned=true;return json({state:'abandoned',receipt:null,cleanupAfter:Math.floor(Date.now()/1000)+86400})}
-    if(path==='/api/uploads/up/commit'){writes++;assert.equal(req.postDataJSON().pinnedVersionId,'v1');return json({opId:uploadReq.opId,sha256:uploadReq.sha256,size:uploadReq.size,branch:'original',scoreId:randomUUID(),revisionId:randomUUID()})}
+    if(path==='/api/uploads/up/commit'){writes++;assert.equal(req.postDataJSON().pinnedVersionId,'v1');if(mode==='copy-stale')return json({error:'stale-metadata'},409);return json({opId:uploadReq.opId,sha256:uploadReq.sha256,size:uploadReq.size,branch:'original',scoreId:randomUUID(),revisionId:randomUUID()})}
     if(path==='/api/scores/'+sid)return json(meta);
     if(path==='/api/scores/'+sid+'/download')return json({url:S+'/download',sha256:sha,size:bytes.length,filename:'synthetic.musicxml',revisionId:rid,branch:'original'});
     if(path==='/api/scores/'+trashId+'/restore'){writes++;deleteDone=true;return json({scoreId:trashId,metadataVersion:2})}
@@ -106,7 +106,7 @@ test('local TLS simulated Google/API interaction: explicit upload, conflict copy
    unknown++;return route.abort();
   };
   await page.goto(A+'/library.html');await page.locator('#login').waitFor();
-  await page.evaluate(async ({opId,commitRecoveryOp,deletedOp,missingOp,sid,songId,recordingId,rid})=>{
+  await page.evaluate(async ({opId,commitRecoveryOp,deletedOp,missingOp,staleCopyOp,sid,songId,recordingId,rid})=>{
    const {saveScore}=await import('/storage.js'),{CloudStore}=await import('/cloud-store.js'),st=new CloudStore();
    const raw=new Uint8Array(await(await fetch('/assets/night-road-01.musicxml')).arrayBuffer());
    await saveScore({original:{name:'合成譜.musicxml',source:raw}});
@@ -120,7 +120,9 @@ test('local TLS simulated Google/API interaction: explicit upload, conflict copy
    await st.conflict(deletedOp,{code:'score-deleted'});
    const missingId=await saveScore({original:{name:'原譜不存在.musicxml',source:raw},four:{name:'原譜不存在四弦.musicxml',source:raw}});
    await st.park(missingId,'four-string',{opId:missingOp,mode:'revise',songId,recordingId,scoreId:sid,songTitle:'合成曲譜',recordingLabel:'合成錄音',expectedRevision:rid});
-  },{opId:recoveryOp,commitRecoveryOp,deletedOp,missingOp,sid,songId,recordingId,rid});await page.reload();
+   const copyId=await saveScore({original:{name:'既有副本.musicxml',source:raw},four:{name:'既有副本四弦.musicxml',source:raw}});
+   await st.park(copyId,'original',{opId:staleCopyOp,mode:'copy',copyOf:sid,songId,recordingId,songTitle:'合成曲譜',scoreTitle:'既有副本',recordingLabel:'合成錄音',expectedRevision:null});
+  },{opId:recoveryOp,commitRecoveryOp,deletedOp,missingOp,staleCopyOp,sid,songId,recordingId,rid});await page.reload();
   await page.getByRole('button',{name:/合成譜.musicxml/}).waitFor();
   assert.equal(writes,0);await page.locator('#login').click();await page.waitForURL(L+'/oauth2/authorize?*');await page.goto(cfg.callback+'?state='+authState+'&code=synthetic');try{await page.getByRole('button',{name:/合成曲譜/}).waitFor()}catch(e){console.log('STATE',new URL(page.url()).pathname,(await page.locator('body').innerText()).slice(0,500));throw e}assert.equal(writes,0);
   assert.equal(await page.evaluate(()=>location.search),'');await page.getByRole('button',{name:/合成譜.musicxml/}).click();await page.locator('#save-cloud').click();
@@ -164,6 +166,11 @@ test('local TLS simulated Google/API interaction: explicit upload, conflict copy
   mode='deleted-copy';await page.locator('#confirm-action').click();await page.getByText('已取得提交收據，正在核對雲端版本。',{exact:true}).waitFor();assert.equal(deletedCopyTitle,'不存在後的獨立副本');assert.equal(postCount,4);assert.equal(missingBegins,1);
   const missingCopy=await page.evaluate(async id=>{const {CloudStore}=await import('/cloud-store.js'),{loadSaved}=await import('/storage.js'),{sha256}=await import('/cloud-auth.js');const st=new CloudStore(),old=await st.getDraft(id),fresh=(await st.drafts()).find(d=>d.request.scoreTitle==='不存在後的獨立副本'),row=await loadSaved(fresh.localId),ls=(await st.links()).filter(x=>x.localId===fresh.localId);return {old:old.state,code:old.conflict.code,newState:fresh.state,original:await sha256(row.original.bytes),four:await sha256(row.four.bytes),links:ls.map(l=>l.branch)}},missingOp);
   assert.deepEqual(missingCopy,{old:'conflict',code:'score-not-found',newState:'committed',original:sha,four:sha,links:['original']});
+  mode='copy-stale';await page.getByRole('button',{name:/既有副本/}).click();await page.getByRole('button',{name:'手動同步',exact:true}).click();await page.locator('#confirm-action').click();
+  await page.locator('#conflict').waitFor({state:'visible'});assert.equal(postCount,5);await page.locator('#copy-draft').click();await page.locator('#dialog-fields input').fill('再次另存副本');
+  mode='copy-retry';await page.locator('#confirm-action').click();await page.getByText('已取得提交收據，正在核對雲端版本。',{exact:true}).waitFor();assert.equal(copyTitle,'再次另存副本');assert.equal(postCount,6);
+  const repeatedCopy=await page.evaluate(async ({op,parent})=>{const {CloudStore}=await import('/cloud-store.js'),{loadSaved}=await import('/storage.js'),{sha256}=await import('/cloud-auth.js');const st=new CloudStore(),old=await st.getDraft(op),fresh=(await st.drafts()).find(d=>d.request.scoreTitle==='再次另存副本'),row=await loadSaved(fresh.localId);return {old:old.state,code:old.conflict.code,mode:fresh.request.mode,parent:fresh.request.copyOf===parent,newState:fresh.state,original:await sha256(row.original.bytes),four:await sha256(row.four.bytes)}},{op:staleCopyOp,parent:sid});
+  assert.deepEqual(repeatedCopy,{old:'conflict',code:'stale-metadata',mode:'copy',parent:true,newState:'committed',original:sha,four:sha});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await page.locator('#logout').click();await page.waitForURL(L+'/logout?*');await page.goto(cfg.logout);await page.locator('#login').waitFor({state:'visible'});assert.equal(await page.locator('#cloud-filter').isDisabled(),true);
   assert.equal(unknown,0);assert.deepEqual(pageErrors,[]);

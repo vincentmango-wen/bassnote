@@ -73,6 +73,10 @@ The app SHALL recover a lost begin response through authenticated status using t
 - **WHEN** the initial upload request for an existing revision or copy parent returns the exact `404 score-not-found` before any reservation is known
 - **THEN** preserve the frozen draft as a recoverable conflict, do not resend or attempt to stop a nonexistent reservation, and offer an explicitly confirmed independent new original score. Other 404s and already claimed operations retain their existing recovery semantics.
 
+#### Scenario: Repeat a conflicted copy without losing provenance
+- **WHEN** an existing copy is rejected with stale metadata and the rejection omits a score identifier
+- **THEN** an explicitly confirmed copy keeps its frozen `copyOf` parent, original and optional four-string bytes and previous draft. If the parent is unavailable at initiation, the missing-parent conflict requires a new explicit independent-copy confirmation; no automatic restoration, overwrite or upload retry.
+
 #### Scenario: Create an independent copy when the source was deleted
 - **WHEN** a revision is rejected because another device deleted its source score and the owner explicitly confirms a copy
 - **THEN** create a new independent song, recording and original score intent, with no deleted parent reference or old revision, preserving the original local draft and both frozen variants. Never restore or overwrite the deleted score; the four-string version remains local until its own explicit synchronization.

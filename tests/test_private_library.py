@@ -244,6 +244,26 @@ class PrivateLibraryTests(unittest.TestCase):
    self.assertEqual((status.exception.status,status.exception.code),(404,"operation-not-found"))
   self.assertEqual(self.objects.read_committed(receipt["key"],receipt["versionId"]),XML)
   self.assertEqual(self.svc.list_scores()["items"],[])
+ def test_copy_parent_deleted_or_restored_rejects_stale_metadata_without_score_detail(self):
+  for restore_parent in (False,True):
+   with self.subTest(restored=restore_parent):
+    r=self.req();parent=self.upload(r);sid=parent["scoreId"]
+    copying={**r,"opId":uid(),"mode":"copy","copyOf":sid}
+    up,v=self.upload(copying,commit=False)
+    deleted=self.svc.delete_score(sid,uid(),self.svc.get_score(sid)["metadataVersion"])
+    if restore_parent:self.svc.restore_score(sid,uid(),deleted["metadataVersion"])
+    with self.assertRaises(LibraryError) as err:self.svc.commit(up["uploadId"],copying["opId"],v)
+    self.assertEqual((err.exception.status,err.exception.code),(409,"stale-metadata"))
+    self.assertNotIn("scoreId",self.svc.op_status(copying["opId"])["rejection"])
+    retry={**copying,"opId":uid()}
+    if restore_parent:
+     receipt=self.upload(retry);self.assertNotEqual(receipt["scoreId"],sid)
+     self.assertEqual(self.svc.get_score(receipt["scoreId"])["copyOf"],sid)
+    else:
+     with self.assertRaises(LibraryError) as missing:self.svc.begin(retry)
+     self.assertEqual((missing.exception.status,missing.exception.code),(404,"score-not-found"))
+     self.assertIsNone(self.repo.get("OP#"+retry["opId"]))
+    self.assertEqual(self.objects.read_committed(parent["key"],parent["versionId"]),XML)
  def test_abandon_after_commit_returns_existing_receipt_without_deleting(self):
   r=self.req();u,v=self.upload(r,commit=False)
   receipt=self.svc.commit(u["uploadId"],r["opId"],v)

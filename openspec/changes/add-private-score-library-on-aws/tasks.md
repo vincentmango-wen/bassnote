@@ -65,3 +65,9 @@ P2-1 offline evidence (2026-12-29): Python 80/80, root Node 5/5, app tests 47/47
 - [x] Owner approved only the missing-parent initiation response and its recovery (https://app.slack.com/archives/C0CTK0R7B9S/p1798597631331629). Reproduce pending retry and invisible conflict before fixing. Keep exact response/endpoint and state guards; preserve old draft and both frozen variants, reuse independent copy flow, no changes to service or existing thresholds.
 - [x] Offline verification: Python 90/90, root Node 5/5, Chromium 58/58, WebKit 58/58, OpenSpec strict 10/10; no skipped local tests. RED reproduced repeated begin and missing UI controls; GREEN exact missing-parent, unrelated errors, concurrent claim and frozen copy tests passed. Existing performance and rollback gates passed unchanged.
 - [ ] Verify exact fixed artifact, update only PR #18, check CI and review; no merge or deployment.
+
+## PR #18 sixth review correction (owner approved 2026-12-30)
+
+- [x] Owner approved only repeat-copy provenance (https://app.slack.com/archives/C0CTK0R7B9S/p1798598845808299). Reproduce stale-metadata without score detail; retain copyOf and frozen variants. If the source is missing, reuse the exact fifth-round initiation conflict, with a separately confirmed independent copy. No server changes.
+- [x] Offline verification: Python 91/91, root Node 5/5, Chromium 59/59, WebKit 59/59, OpenSpec strict 10/10. RED demonstrated invalid-id and missing receipt; GREEN confirmed active/missing parent, provenance and preserved local bytes. All previous performance, rollback and safety checks unchanged.
+- [ ] Deterministic artifact, same-head CI and review; no merge or deployment.

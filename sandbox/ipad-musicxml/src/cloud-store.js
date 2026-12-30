@@ -86,7 +86,7 @@ export class CloudStore{
   const deleted=['score-deleted','score-not-found'].includes(d.conflict?.code);
   const intent={...d.request,opId,mode:deleted?'new':'copy',scoreTitle:name,branch:'original',expectedRevision:null};
   if(deleted){intent.songId=crypto.randomUUID();intent.recordingId=crypto.randomUUID();delete intent.copyOf}
-  else intent.copyOf=d.request.scoreId??d.conflict?.scoreId;
+  else intent.copyOf=d.request.copyOf??d.request.scoreId??d.conflict?.scoreId;
   delete intent.scoreId;delete intent.filename;delete intent.size;delete intent.sha256;
   const newDraft=await this.park(localId,'original',intent);
   return {localId,draft:newDraft};

@@ -259,3 +259,29 @@ test('only the exact begin-time parent 404 is a recoverable conflict; other erro
  });assert.deepEqual(result,[['pending',null,null],['pending',null,null],['pending',null,null],['committing',null,'pinned'],['committing',null,'other-version']]);
  }finally{await ctx.close()}
 });
+
+test('copy conflict without score detail preserves parent and allows confirmed recovery when parent persists or disappears',async()=>{
+ const ctx=await browser.newContext();try{const page=await ctx.newPage();await page.goto(base);
+ const outcomes=await page.evaluate(async()=>{
+  const {saveScore,loadSaved}=await import('/storage.js'),{CloudStore,syncDraft}=await import('/cloud-store.js'),{ApiError}=await import('/cloud-api.js');
+  const outcomes=[];
+  for(const missing of [false,true]){
+   const store=new CloudStore(),id=await saveScore({original:{name:'o.musicxml',source:new Uint8Array([1,2])},four:{name:'f.musicxml',source:new Uint8Array([3,4])}}),op=crypto.randomUUID(),parent=crypto.randomUUID(),songId=crypto.randomUUID(),recordingId=crypto.randomUUID();
+   await store.park(id,'original',{opId:op,mode:'copy',copyOf:parent,songTitle:'Song',scoreTitle:'First copy',recordingLabel:'Take',songId,recordingId,expectedRevision:null});
+   await syncDraft(store,{request:async path=>{if(path==='/api/uploads')return {uploadId:'up'};throw new ApiError(409,'stale-metadata')},upload:async()=> 'pinned'},op,true).catch(()=>{});
+   await saveScore({id,original:{name:'o.musicxml',source:new Uint8Array([9,9])}});
+   const second=await store.copyDraft(op,'Second copy',crypto.randomUUID()),pending=second.draft,source=await loadSaved(second.localId);let begins=0,uploads=0;
+   let statusError=null;try{await syncDraft(store,{request:async(path,method,body)=>{
+    if(path==='/api/uploads'){begins++;if(body.copyOf!==parent)throw new ApiError(400,'invalid-id');if(missing)throw new ApiError(404,'score-not-found');return {uploadId:'second-up'}}
+    return {opId:pending.opId,sha256:pending.request.sha256,size:pending.request.size,branch:'original',scoreId:crypto.randomUUID(),revisionId:'r1'};
+   },upload:async()=>{uploads++;return 'second-pinned'}},pending.opId,true)}catch(e){statusError=e.message}
+   const after=await store.getDraft(pending.opId),old=await store.getDraft(op);let independent=null;
+   if(after.state==='conflict'&&after.conflict?.code==='score-not-found'){
+    const result=await store.copyDraft(pending.opId,'Independent',crypto.randomUUID()),r=result.draft.request,row=await loadSaved(result.localId);
+    independent={mode:r.mode,noParent:!('copyOf'in r)&&!('scoreId'in r),fresh:r.songId!==songId&&r.recordingId!==recordingId,original:[...row.original.bytes],four:[...row.four.bytes],state:result.draft.state};
+   }
+   outcomes.push({missing,parent:pending.request.copyOf===parent,copyMode:pending.request.mode,sameRecording:pending.request.recordingId===recordingId&&pending.request.songId===songId,original:[...source.original.bytes],four:[...source.four.bytes],oldState:old.state,oldCode:old.conflict.code,oldBytes:[...old.bytes],oldRow:[...(await loadSaved(id)).original.bytes],state:after.state,statusError,begins,uploads,independent,secondState:(await store.getDraft(pending.opId)).state});
+  }return outcomes;
+ });for(const r of outcomes)assert.deepEqual(r,{missing:r.missing,parent:true,copyMode:'copy',sameRecording:true,original:[1,2],four:[3,4],oldState:'conflict',oldCode:'stale-metadata',oldBytes:[1,2],oldRow:[9,9],state:r.missing?'conflict':'committed',statusError:r.missing?'score-not-found':null,begins:1,uploads:r.missing?0:1,independent:r.missing?{mode:'new',noParent:true,fresh:true,original:[1,2],four:[3,4],state:'pending'}:null,secondState:r.missing?'conflict':'committed'});
+ }finally{await ctx.close()}
+});
