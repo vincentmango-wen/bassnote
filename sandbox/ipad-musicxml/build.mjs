@@ -7,6 +7,23 @@ const root = new URL('./', import.meta.url);
 const dist = new URL('dist/', root);
 await rm(dist,{force:true,recursive:true});
 await cp(new URL('src/',root),dist,{recursive:true});
+const publicText=process.env.BASSNOTE_PUBLIC_CONFIG_JSON;
+let config=null,connect=[];
+if(publicText){
+  config=JSON.parse(publicText);
+  const allowed=['issuer','domain','clientId','origin','callback','logout','storageOrigin','scopes'];
+  if(Object.keys(config).sort().join(',')!==allowed.sort().join(','))throw Error('invalid public configuration');
+  const {configured}=await import('./src/cloud-auth.js');
+  if(!configured(config))throw Error('invalid public configuration');
+  connect=[new URL(config.issuer).origin,new URL(config.domain).origin,new URL(config.storageOrigin).origin];
+}
+await writeFile(new URL('cloud-config.js',dist),'export const cloudConfig='+JSON.stringify(config)+';\n');
+let library=await readFile(new URL('library.html',dist),'utf8');
+if(connect.length)library=library.replace("connect-src 'self';","connect-src 'self' "+[...new Set(connect)].join(' ')+";");
+await writeFile(new URL('library.html',dist),library);
+await mkdir(new URL('auth/',dist),{recursive:true});
+await writeFile(new URL('auth/callback.html',dist),library);
+
 await mkdir(new URL('assets/font/',dist),{recursive:true});
 const vendor = new URL('node_modules/@coderline/alphatab/',root);
 for (const name of ['alphaTab.min.js','font/Bravura.woff2','font/Bravura.woff','font/Bravura.otf','font/Bravura-OFL.txt']) {
@@ -30,6 +47,6 @@ const files = (await readdir(dist,{recursive:true,withFileTypes:true}))
 const hashes = {};
 for(const name of files) hashes[name]=createHash('sha256').update(await readFile(new URL(name,dist))).digest('hex');
 const version=createHash('sha256').update(JSON.stringify(hashes)).digest('hex').slice(0,24);
-const assets=Object.fromEntries(Object.entries(hashes).filter(([name])=>name!=='sw.js' && !name.endsWith('.txt')));
+const assets=Object.fromEntries(Object.entries(hashes).filter(([name])=>name!=='sw.js' && name!=='auth/callback.html' && !name.endsWith('.txt')));
 await writeFile(new URL('shell.js',dist),'export const VERSION='+JSON.stringify(version)+';\nexport const ASSETS='+JSON.stringify(assets)+';\n');
-console.log('Built static local-only MusicXML prototype.');
+console.log('Built static MusicXML reader and private-library shell (no resource provisioning).');

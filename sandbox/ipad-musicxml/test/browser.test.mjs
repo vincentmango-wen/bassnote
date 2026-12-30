@@ -10,12 +10,13 @@ import { longFixture } from '../tools/long-fixture.mjs';
 import { chromium, webkit } from 'playwright-core';
 
 const sample = new URL('../../../fixtures/night-road-01/answer.musicxml', import.meta.url);
-let browser, server, origin, networkReads=0, releaseOverride;
+let browser, server, origin, networkReads=0, releaseOverride;const networkPaths=[];
 before(async () => {
   const b = spawnSync(process.execPath, ['build.mjs'], {encoding:'utf8'});
   assert.equal(b.status, 0, b.stderr);
   server = createServer(async(req,res) => {
     networkReads++;
+    networkPaths.push(new URL(req.url,"http://localhost").pathname);
     const path = new URL(req.url, 'http://localhost').pathname;
     const name = path === '/' ? '/index.html' : path;
     const types = {html:'text/html', js:'text/javascript', css:'text/css', musicxml:'application/xml', json:'application/json', woff2:'font/woff2', woff:'font/woff'};
@@ -320,7 +321,7 @@ test('a corrupt candidate does not activate; complete B and restored A reopen sa
   b.set('style.css',Buffer.concat([a.get('style.css'),Buffer.from('\n/* synthetic B release */\n')]));
   const hashes=Object.fromEntries(names.filter(n=>n!=='shell.js').map(n=>[n,sha(b.get(n))]));
   const versionB=sha(JSON.stringify(hashes)).slice(0,24);
-  const assets=Object.fromEntries(Object.entries(hashes).filter(([n])=>n!=='sw.js'&&!n.endsWith('.txt')));
+  const assets=Object.fromEntries(Object.entries(hashes).filter(([n])=>n!=='sw.js'&&n!=='auth/callback.html'&&!n.endsWith('.txt')));
   b.set('shell.js',Buffer.from('export const VERSION='+JSON.stringify(versionB)+';\nexport const ASSETS='+JSON.stringify(assets)+';\n'));
   const broken=new Map(b);
   broken.set('style.css',Buffer.from('corrupt bytes'));
@@ -387,7 +388,7 @@ test('a corrupt candidate does not activate; complete B and restored A reopen sa
   await libraryOpen(pageA);await pageA.locator('#saved button').first().click();await ready(pageA);
   await pageA.locator('#offline[data-state="ready"]').waitFor();
   assert.deepEqual(await download(pageA),original);
-  assert.equal(networkReads,reads);
+  assert.equal(networkReads,reads,JSON.stringify(networkPaths.slice(reads)));
 });
 
 test('all 13 tie destinations and adjacent controls have full-score bounds and actual visible TAB', async t=>{
@@ -660,19 +661,37 @@ test('five cold and warm synthetic imports meet unchanged short and long timing 
 
 // The fixed previous release is an optional external, hash-verified local
 // test input; it is never added to the repo, build, or deployment ZIP.
-for(const [baselineDir,baselineVersion,continuousBaseline] of [[process.env.BASSNOTE_BASELINE_DIST,'75a36fe41c4d572f28fe5987',false],[process.env.BASSNOTE_C_BASELINE_DIST,'32a8c43e362fdc3e79ec55e5',true]]) if(baselineDir)test('exact deployed '+baselineVersion+' to candidate and rollback preserves saved scores and offline bytes',async t=>{
-  const readRelease=async root=>{
+for(const [baselineDir,baselineVersion,continuousBaseline] of [[process.env.BASSNOTE_BASELINE_DIST,'75a36fe41c4d572f28fe5987',false],[process.env.BASSNOTE_C_BASELINE_DIST,'32a8c43e362fdc3e79ec55e5',true],[process.env.BASSNOTE_D_BASELINE_DIST,'e03b8bbf80488112c4b3a555',true]]) if(baselineDir)test('exact deployed '+baselineVersion+' to candidate and rollback preserves saved scores and offline bytes',async t=>{
+  const readRelease=async (root,expectedCount)=>{
     const names=(await readdir(root,{recursive:true,withFileTypes:true})).filter(x=>x.isFile()).map(x=>relative(root,join(x.parentPath,x.name)).split(sep).join('/')).sort();
-    assert.equal(names.length,17);
+    assert.equal(names.length,expectedCount);
     return new Map(await Promise.all(names.map(async n=>[n,await readFile(join(root,n))])));
   };
-  const baseline=await readRelease(baselineDir);
-  const fresh=await readRelease(fileURLToPath(new URL('../dist/',import.meta.url)));
+  const baseline=await readRelease(baselineDir,17);
+  const fresh=await readRelease(fileURLToPath(new URL('../dist/',import.meta.url)),25);
   const version=map=>map.get('shell.js').toString().match(/VERSION="([a-f0-9]+)"/)[1];
   const vb=version(baseline),vc=version(fresh);
   assert.equal(vb,baselineVersion);assert.notEqual(vb,vc);
   releaseOverride=baseline;t.after(()=>{releaseOverride=undefined;});
   let {ctx,page}=await open(t);
+  // CDP sets page offline, but Chromium's independent worker update jobs
+  // may still reach a local HTTP server. Model the actual loss of transport
+  // too: close the listener and all sockets for each offline interval.
+  // All bytes must be served by the controlling cache; no private request is
+  // allowed and the server-read counter remains unchanged.
+  const port=server.address().port;
+  let disconnected=false;const privateAttempts=[];
+  ctx.on("request",r=>{const u=new URL(r.url());if(disconnected&&(/^\/api\//.test(u.pathname)||(/^https?:$/.test(u.protocol)&&u.origin!==origin)))privateAttempts.push(u.pathname)});
+  const disconnect=async()=>{
+    await ctx.setOffline(true);
+    await new Promise(resolve=>{server.close(resolve);server.closeAllConnections()});
+    disconnected=true;
+  };
+  const connect=async()=>{
+    if(disconnected){await new Promise(resolve=>server.listen(port,'127.0.0.1',resolve));disconnected=false}
+    await ctx.setOffline(false);
+  };
+  t.after(async()=>{if(disconnected)await new Promise(resolve=>server.listen(port,'127.0.0.1',resolve))});
   const original=await readFile(sample);
   const four=baseline.get('assets/night-road-01-four.musicxml');
   const long=Buffer.from(longFixture(original.toString('utf8')));
@@ -699,6 +718,17 @@ for(const [baselineDir,baselineVersion,continuousBaseline] of [[process.env.BASS
     await page.waitForFunction(async k=>Boolean(navigator.serviceWorker.controller)&&(await caches.keys()).filter(x=>x.startsWith('bassnote-ipad-shell-')).join()===k,cacheKey(expected));
     await page.reload();
     if(expected===vc||continuousBaseline)await page.locator('#version[data-page-version="'+expected+'"][data-active-version="'+expected+'"]').waitFor();
+    // Finish the browser's update check while explicitly online. Chromium's
+    // service-worker update job runs outside page offline emulation and can
+    // otherwise leak two late script reads into the zero-network witness.
+    // This does not skip any offline request; the server count below remains
+    // strict, and a still-waiting or incomplete shell fails preflight.
+    await page.evaluate(async()=>{
+      const r=await navigator.serviceWorker.getRegistration();
+      await r.update();
+      if(r.waiting||r.installing||!navigator.serviceWorker.controller)throw Error('update not settled');
+    });
+    assert.equal(await page.evaluate(async()=>await (await import('./storage.js')).shellComplete()),true);
   };
   const verifySaved=async(continuous)=>{
     await libraryOpen(page);
@@ -718,14 +748,40 @@ for(const [baselineDir,baselineVersion,continuousBaseline] of [[process.env.BASS
     assert.deepEqual(await download(page),four);
   };
   await switchRelease(fresh,vc,continuousBaseline);
-  await ctx.setOffline(true);let reads=networkReads;await verifySaved(true);assert.equal(networkReads,reads);
-  await ctx.setOffline(false);
-  await switchRelease(baseline,vb,true);
-  await ctx.setOffline(true);reads=networkReads;await verifySaved(continuousBaseline);assert.equal(networkReads,reads);
-  if(continuousBaseline){
-    await ctx.setOffline(false);await switchRelease(fresh,vc,true);
-    await ctx.setOffline(true);reads=networkReads;await verifySaved(true);assert.equal(networkReads,reads);
+  await disconnect();let reads=networkReads;await verifySaved(true);assert.equal(networkReads,reads,JSON.stringify(networkPaths.slice(reads)));
+  const dToP2=vb==='e03b8bbf80488112c4b3a555';let parked;
+  if(dToP2) {
+    parked=await page.evaluate(async()=>{
+      const {listSaved}=await import('./storage.js'),{CloudStore}=await import('./cloud-store.js');
+      const row=(await listSaved()).find(x=>x.name==='migration-208.musicxml');
+      const opId=crypto.randomUUID();
+      const draft=await new CloudStore().park(row.id,'original',{opId,mode:'new',songId:crypto.randomUUID(),recordingId:crypto.randomUUID(),songTitle:'Synthetic long',recordingLabel:'v1',expectedRevision:null});
+      return {opId,sha:draft.request.sha256};
+    });
+    assert.equal(parked.sha,createHash('sha256').update(long).digest('hex'));
   }
+  await connect();
+  await switchRelease(baseline,vb,true);
+  await disconnect();reads=networkReads;await verifySaved(continuousBaseline);assert.equal(networkReads,reads,JSON.stringify(networkPaths.slice(reads)));
+  if(continuousBaseline){
+    if(dToP2){
+      await page.locator('#file').setInputFiles({name:'new-after-rollback.musicxml',mimeType:'application/xml',buffer:original});
+      await page.locator('#score[data-total="16"] svg').first().waitFor();
+      await page.locator('#save').click();await page.locator('#offline[data-state="ready"]').waitFor();
+    }
+    await connect();await switchRelease(fresh,vc,true);
+    await disconnect();reads=networkReads;await verifySaved(true);assert.equal(networkReads,reads,JSON.stringify(networkPaths.slice(reads)));
+    if(dToP2){
+      const witness=await page.evaluate(async(opId)=>{
+        const {listSaved}=await import('./storage.js'),{CloudStore}=await import('./cloud-store.js'),{sha256}=await import('./cloud-auth.js');
+        const rows=await listSaved(),d=await new CloudStore().getDraft(opId);
+        return {rows:rows.map(x=>x.name),draft:d.state,hash:await sha256(d.bytes),newHash:await sha256(rows.find(x=>x.name==='new-after-rollback.musicxml').original.bytes)};
+      },parked.opId);
+      assert.ok(witness.rows.includes('migration-208.musicxml')&&witness.rows.includes('new-after-rollback.musicxml'));
+      assert.equal(witness.draft,'pending');assert.equal(witness.hash,parked.sha);assert.equal(witness.newHash,createHash('sha256').update(original).digest('hex'));assert.equal(networkReads,reads,JSON.stringify(networkPaths.slice(reads)));
+    }
+  }
+  await connect();assert.deepEqual(privateAttempts,[]);
   console.log('EXACT release loop '+vb+' '+vc+' '+vb+(continuousBaseline?' '+vc:'')+' SHA-256 exports equal (3/3 each)');
 });
 
@@ -843,5 +899,5 @@ test('direct measure ignores scroll, gaps and stale gestures; newest tap survive
   await ctx.setOffline(true);const reads=networkReads;
   await page.reload();await instrumentLayout(page);await libraryOpen(page);
   await page.getByRole('button',{name:'fixture-208.musicxml',exact:true}).click();await ready(page);await jumpTo(page,24);await tapBar(page,23);
-  assert.deepEqual(await download(page),bytes);assert.equal(networkReads,reads);
+  assert.deepEqual(await download(page),bytes);assert.equal(networkReads,reads,JSON.stringify(networkPaths.slice(reads)));
 });

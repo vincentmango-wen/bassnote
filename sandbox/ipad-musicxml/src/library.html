@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<link rel="icon" href="data:,"><title>BassNote｜私人曲庫</title><link rel="stylesheet" href="/library.css"><script defer src="/assets/alphaTab.min.js"></script><script type="module" src="/cloud-library.js"></script></head><body>
+<header><strong>BassNote</strong><span class="badge" id="cloud-status" role="status">本機模式 · 未登入</span><button id="login">使用 Google 登入</button><button id="logout" hidden>登出</button><button id="reader-link">回到練習</button></header>
+<main><aside class="panel"><h2>我的曲庫</h2><p id="count" class="muted">本機與雲端分開標示</p><button id="import" class="primary">＋ 匯入 MusicXML</button><div class="actions" aria-label="曲庫篩選"><button id="all-filter" aria-pressed="true">全部</button><button id="local-filter" aria-pressed="false">本機</button><button id="cloud-filter" aria-pressed="false" disabled>雲端</button></div><div id="scores" class="list"></div><button id="trash" disabled>最近刪除</button><p id="cloud-usage" class="muted" hidden></p></aside>
+<section class="panel" id="detail">
+<div id="welcome"><h1>登入雲端曲庫</h1><p class="muted">登入僅用於跨裝置保存與同步。未登入或離線時，本機譜和未送出的草稿仍保留。</p><div class="notice">匯入、登入、重連都不會自動上傳。</div><button id="continue-local">繼續使用本機曲庫</button></div>
+<div id="selection" hidden><div class="row between"><h1 id="score-name"></h1><span class="badge" id="score-status"></span></div><div id="versions" class="versions"></div>
+<div id="selected-actions" class="actions"><button id="open-local" class="primary">開始練習</button><button id="save-cloud">儲存至雲端</button><button id="download-cloud">下載到此裝置</button><button id="export-local">匯出備份</button><button id="delete-cloud">移至最近刪除</button><button id="history">版本記錄</button></div><div id="revision-list" class="list" hidden></div>
+<div id="pending" class="list"></div></div>
+<div id="conflict" hidden><h1>版本衝突</h1><div class="notice warn"><strong>已暫停同步，兩份資料都保留</strong><p>本機草稿與雲端新版皆不覆寫。</p></div><div class="versions"><div class="version"><strong>本機草稿</strong><p id="draft-details"></p></div><div class="version"><strong>雲端版本</strong><p id="current-details"></p></div></div><div class="actions"><button id="keep" class="primary">保留本機草稿</button><button id="copy-draft">另存副本</button><button id="compare">查看版本差異</button><button id="backup-draft">匯出本機備份</button></div><button id="conflict-back">返回曲庫</button></div>
+<div id="trash-screen" hidden><h1>最近刪除</h1><p>雲端刪除後 30 天內可復原，本機存檔不受影響。逾期保留待人工清理。</p><div id="deleted-list" class="list"></div><button id="trash-back">返回曲庫</button></div>
+<p id="library-result" role="status" aria-live="polite"></p><p id="library-error" class="notice warn" role="alert" hidden></p>
+</section></main><dialog id="confirm-dialog" aria-labelledby="dialog-title"><h2 id="dialog-title"></h2><p id="dialog-copy"></p><div id="dialog-fields"></div><div class="actions"><button id="confirm-action" class="primary">確認</button><button id="cancel-action">取消</button></div></dialog>
+</body></html>

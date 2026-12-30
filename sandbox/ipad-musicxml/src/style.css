@@ -87,3 +87,6 @@ main{flex:1;min-height:0;align-items:stretch;grid-template-rows:minmax(0,1fr);ga
 .reader-footer{flex:none;display:flex;justify-content:space-between;align-items:center;gap:.35rem}
 #footer-actions{min-width:0}#footer-actions .controls{margin:0;gap:.35rem}
 #tools{margin-left:auto}
+
+#cloud-library{white-space:nowrap;font-size:.85rem;padding:.25rem .45rem}
+@media(max-width:850px){.badge[data-copy=prototype]{display:none}}

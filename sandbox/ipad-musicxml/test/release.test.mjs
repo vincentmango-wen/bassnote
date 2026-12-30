@@ -14,7 +14,12 @@ test('fixed release ZIP and per-file manifest agree, and identical builds pack i
   const r=pack(d,a); assert.equal(r.status,0,r.stderr);
   assert.equal(pack(d,b).status,0);
   const m=JSON.parse(await readFile(join(a,'manifest.json'),'utf8'));
-  assert.equal(m.files.length,17);
+  assert.equal(m.files.length,25);
+  const p2=['auth/callback.html','cloud-api.js','cloud-auth.js','cloud-config.js','cloud-library.js','cloud-store.js','library.css','library.html'];
+  for(const path of p2)assert.ok(m.files.some(x=>x.path===path));
+  const shell=(await readFile(join(d,'shell.js'),'utf8'));
+  assert.ok(!shell.includes('auth/callback.html'),'auth callback must not be precached');
+  assert.equal(await readFile(join(d,'cloud-config.js'),'utf8'),'export const cloudConfig=null;\n');
   assert.deepEqual(m.files.map(x=>x.path),m.files.map(x=>x.path).sort());
   for(const x of m.files){const bytes=await readFile(join(d,x.path));assert.equal(x.sha256,digest(bytes));assert.equal(x.bytes,bytes.length);assert.ok(x.mime);}
   const zip=await readFile(join(a,'bassnote-dist.zip'));
@@ -30,7 +35,8 @@ test('release pack rejects missing, extra, symlink and changed shell asset paths
     d=>rm(join(d,'style.css')),
     d=>writeFile(join(d,'private.txt'),'not allowed'),
     async d=>{await rm(join(d,'style.css'));await symlink(join(d,'app.js'),join(d,'style.css'));},
-    d=>writeFile(join(d,'style.css'),'tampered')
+    d=>writeFile(join(d,'style.css'),'tampered'),
+    d=>writeFile(join(d,'cloud-config.js'),'export const cloudConfig={secret:"invalid"};')
   ].entries()){
     await rm(d,{recursive:true,force:true});await cp('dist',d,{recursive:true});await mutate(d);
     const out=join(dir,'invalid-'+i);const r=pack(d,out);assert.notEqual(r.status,0);await assert.rejects(readFile(join(out,'bassnote-dist.zip')));
