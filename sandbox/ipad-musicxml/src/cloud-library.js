@@ -149,14 +149,14 @@ function saveDialog(){
  })
 }
 function openConflict(d){
- conflicting=d;show('conflict');$('draft-details').textContent=branchName(d.request.branch)+' · '+d.request.filename+' · '+d.request.sha256.slice(0,12)+'…';$('current-details').textContent=!canRead()?'登入後查看雲端版本':d.conflict?.code==='score-deleted'?'原雲端曲譜已刪除；可另建獨立曲譜，不會復原原譜。':d.conflict?.current?'雲端修訂 '+d.conflict.current:'雲端存在相同來源或版本已不同';
+ conflicting=d;show('conflict');$('draft-details').textContent=branchName(d.request.branch)+' · '+d.request.filename+' · '+d.request.sha256.slice(0,12)+'…';$('current-details').textContent=!canRead()?'登入後查看雲端版本':d.conflict?.code==='score-not-found'?'原雲端曲譜已不存在或已刪除；可另建獨立曲譜，不會復原原譜。':d.conflict?.code==='score-deleted'?'原雲端曲譜已刪除；可另建獨立曲譜，不會復原原譜。':d.conflict?.current?'雲端修訂 '+d.conflict.current:'雲端存在相同來源或版本已不同';
 }
 $('keep').onclick=()=>status('已保留本機草稿與雲端版本，不執行寫入。');
 $('backup-draft').onclick=()=>{if(conflicting)saveFile(conflicting.bytes,conflicting.request.filename)};
 $('compare').onclick=()=>status('唯讀比較版本識別、來源與檔案指紋，尚無音符級差異比較。');
 $('copy-draft').onclick=()=>{
  if(!conflicting)return;const d=conflicting,f=field('副本名稱',(d.request.scoreTitle??d.request.songTitle)+'（副本）');
- confirmAction('另存獨立副本',d.conflict?.code==='score-deleted'?'原雲端曲譜已刪除。建立獨立的新曲譜與錄音識別，保留原草稿及原譜／四弦檔，不復原或覆寫原雲端曲譜；離線則先留本機。':'保留原稿與雲端新版，建立新的曲譜；離線則先留本機。',[f.label],async()=>{
+ confirmAction('另存獨立副本',['score-deleted','score-not-found'].includes(d.conflict?.code)?'原雲端曲譜已不存在或已刪除。建立獨立的新曲譜與錄音識別，保留原草稿及原譜／四弦檔，不復原或覆寫原雲端曲譜；離線則先留本機。':'保留原稿與雲端新版，建立新的曲譜；離線則先留本機。',[f.label],async()=>{
   const result=await store.copyDraft(d.opId,f.input.value,crypto.randomUUID());await refresh();await renderSelection({kind:'local',id:result.localId});
   status('已保留副本草稿，原草稿沒有變更。');if(canSend())await sendDraft(result.draft.opId);
  })

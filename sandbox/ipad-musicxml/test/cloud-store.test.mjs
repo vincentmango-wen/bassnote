@@ -225,3 +225,37 @@ test('deleted parent conflict creates independent new original while preserving 
  });assert.deepEqual(r,{mode:'new',copyOf:false,oldScore:false,base:null,title:'Independent copy',branch:'original',original:[1,2],four:[3,4],oldFrozen:[3,4],oldState:'conflict',oldCode:'score-deleted',oldRow:[9,9],newState:'committed',hash:true,newBegins:1,newSends:1,links:[{localId:true,scoreId:true,branch:'original'}]});
  }finally{await ctx.close()}
 });
+
+test('begin-time missing revision or copy parent preserves frozen draft and permits only an explicit independent copy',async()=>{
+ const ctx=await browser.newContext();try{const page=await ctx.newPage();await page.goto(base);
+ const results=await page.evaluate(async()=>{
+  const {saveScore,loadSaved}=await import('/storage.js'),{CloudStore,syncDraft}=await import('/cloud-store.js'),{ApiError}=await import('/cloud-api.js');
+  const results=[];
+  for(const mode of ['revise','copy']){
+   const id=await saveScore({original:{name:'o.musicxml',source:new Uint8Array([1,2])},four:{name:'f.musicxml',source:new Uint8Array([3,4])}});
+   const store=new CloudStore(),op=crypto.randomUUID(),parent=crypto.randomUUID(),songId=crypto.randomUUID(),recordingId=crypto.randomUUID();
+   await store.park(id,mode==='revise'?'four-string':'original',{opId:op,mode,songTitle:'Song',recordingLabel:'Take',songId,recordingId,...(mode==='revise'?{scoreId:parent,expectedRevision:crypto.randomUUID()}:{copyOf:parent,expectedRevision:null})});
+   let calls=[],uploads=0;const api={request:async(path,method)=>{calls.push([path,method]);throw new ApiError(404,'score-not-found')},upload:async()=>{uploads++;throw Error('never upload')}};
+   let errors=[];for(let i=0;i<2;i++)try{await syncDraft(store,api,op,true)}catch(e){errors.push(e.message)}
+   const old=await store.getDraft(op);await saveScore({id,original:{name:'o.musicxml',source:new Uint8Array([9,9])}});
+   let fresh=null;if(old.state==='conflict')fresh=await store.copyDraft(op,'Independent',crypto.randomUUID());
+   const saved=fresh?await loadSaved(fresh.localId):null,req=fresh?.draft.request;
+   results.push({mode,state:old.state,code:old.conflict?.code,parent:old.conflict?.scoreId===parent,oldBytes:[...old.bytes],calls,uploads,errors,independent:req?.mode==='new'&&!('scoreId'in req)&&!('copyOf'in req)&&req.songId!==songId&&req.recordingId!==recordingId&&req.expectedRevision===null&&req.branch==='original',freshState:fresh?.draft.state,original:saved?[...saved.original.bytes]:null,four:saved?[...saved.four.bytes]:null,oldState:(await store.getDraft(op)).state,links:(await store.links()).length});
+  }return results;
+ });for(const r of results)assert.deepEqual(r,{mode:r.mode,state:'conflict',code:'score-not-found',parent:true,oldBytes:r.mode==='revise'?[3,4]:[1,2],calls:[['/api/uploads','POST']],uploads:0,errors:['score-not-found','conflict-preserved'],independent:true,freshState:'pending',original:[1,2],four:[3,4],oldState:'conflict',links:0});
+ }finally{await ctx.close()}
+});
+
+test('only the exact begin-time parent 404 is a recoverable conflict; other errors retain operation state',async()=>{
+ const ctx=await browser.newContext();try{const page=await ctx.newPage();await page.goto(base);
+ const result=await page.evaluate(async()=>{
+  const {saveScore}=await import('/storage.js'),{CloudStore,syncDraft}=await import('/cloud-store.js'),{ApiError}=await import('/cloud-api.js');
+  const id=await saveScore({original:{name:'o.musicxml',source:new Uint8Array([1,2])}}),store=new CloudStore();const states=[];
+  for(const [mode,status,code,phase] of [['new',404,'score-not-found','begin'],['revise',404,'unknown','begin'],['revise',503,'score-not-found','begin'],['revise',404,'score-not-found','commit'],['revise',404,'score-not-found','concurrent']]){
+   const op=crypto.randomUUID();await store.park(id,'original',{opId:op,mode,songTitle:'Song',recordingLabel:'Take',songId:crypto.randomUUID(),recordingId:crypto.randomUUID(),...(mode==='revise'?{scoreId:crypto.randomUUID(),expectedRevision:crypto.randomUUID()}:{expectedRevision:null})});
+   const api={request:async path=>{if(phase==='commit'&&path==='/api/uploads')return {uploadId:'up'};if(phase==='concurrent'){await store.claimUpload(op,'other-up');await store.pinStage(op,'other-version')}throw new ApiError(status,code)},upload:async()=> 'pinned'};
+   await syncDraft(store,api,op,true).catch(()=>{});const d=await store.getDraft(op);states.push([d.state,d.conflict?.code??null,d.pinnedVersionId??null]);
+  }return states;
+ });assert.deepEqual(result,[['pending',null,null],['pending',null,null],['pending',null,null],['committing',null,'pinned'],['committing',null,'other-version']]);
+ }finally{await ctx.close()}
+});

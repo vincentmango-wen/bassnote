@@ -59,3 +59,9 @@ P2-1 offline evidence (2026-12-29): Python 80/80, root Node 5/5, app tests 47/47
 - [x] Add status/confirmed stop/export to committing drafts with existing fence and receipt checks; independently create new original intent for received score-deleted conflicts, preserve frozen variants and previous draft. Extend real storage and local TLS UI regressions and in-memory server contract tests.
 - [x] Complete offline acceptance: Python 89/89, root Node 5/5, Chromium 56/56, WPE WebKit 56/56, OpenSpec strict 10/10. Three store RED failures and the old UI missing the readback control were reproduced before GREEN. No skipped cases or loosened thresholds; no live actions.
 - [ ] Verify immutable candidate, update only existing PR #18 and check CI/Codex; separately request owner merge approval. D stays live.
+
+## PR #18 fifth review correction (owner approved 2026-12-30)
+
+- [x] Owner approved only the missing-parent initiation response and its recovery (https://app.slack.com/archives/C0CTK0R7B9S/p1798597631331629). Reproduce pending retry and invisible conflict before fixing. Keep exact response/endpoint and state guards; preserve old draft and both frozen variants, reuse independent copy flow, no changes to service or existing thresholds.
+- [x] Offline verification: Python 90/90, root Node 5/5, Chromium 58/58, WebKit 58/58, OpenSpec strict 10/10; no skipped local tests. RED reproduced repeated begin and missing UI controls; GREEN exact missing-parent, unrelated errors, concurrent claim and frozen copy tests passed. Existing performance and rollback gates passed unchanged.
+- [ ] Verify exact fixed artifact, update only PR #18, check CI and review; no merge or deployment.

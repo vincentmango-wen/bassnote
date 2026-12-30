@@ -69,6 +69,10 @@ The app SHALL recover a lost begin response through authenticated status using t
 - **WHEN** staging succeeded but the commit request did not arrive, and the pending operation can no longer commit
 - **THEN** the committing draft offers authenticated read-only reconciliation and a separately confirmed stop of its exact reservation. A winning receipt is preserved; only a confirmed terminal stop permits a new local draft from the frozen bytes, with no automatic or repeated upload.
 
+#### Scenario: Detect a missing parent at initiation
+- **WHEN** the initial upload request for an existing revision or copy parent returns the exact `404 score-not-found` before any reservation is known
+- **THEN** preserve the frozen draft as a recoverable conflict, do not resend or attempt to stop a nonexistent reservation, and offer an explicitly confirmed independent new original score. Other 404s and already claimed operations retain their existing recovery semantics.
+
 #### Scenario: Create an independent copy when the source was deleted
 - **WHEN** a revision is rejected because another device deleted its source score and the owner explicitly confirms a copy
 - **THEN** create a new independent song, recording and original score intent, with no deleted parent reference or old revision, preserving the original local draft and both frozen variants. Never restore or overwrite the deleted score; the four-string version remains local until its own explicit synchronization.

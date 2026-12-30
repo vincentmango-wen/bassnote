@@ -230,6 +230,20 @@ class PrivateLibraryTests(unittest.TestCase):
   self.assertEqual(self.svc.list_scores(deleted=True)["items"][0]["metadataVersion"],deleted["metadataVersion"])
   self.assertEqual(self.objects.read_committed(a["key"],a["versionId"]),XML)
   self.assertEqual(self.objects.read_committed(receipt["key"],receipt["versionId"]),XML)
+ def test_begin_missing_parent_rejects_before_reservation(self):
+  r=self.req();receipt=self.upload(r);sid=receipt["scoreId"]
+  self.svc.delete_score(sid,uid(),self.svc.get_score(sid)["metadataVersion"])
+  quota=self.repo.get("QUOTA")
+  for intent in [{"mode":"revise","scoreId":sid,"expectedRevision":receipt["revisionId"]},{"mode":"copy","copyOf":sid,"expectedRevision":None}]:
+   req={**r,"opId":uid(),**intent}
+   with self.assertRaises(LibraryError) as err:self.svc.begin(req)
+   self.assertEqual((err.exception.status,err.exception.code),(404,"score-not-found"))
+   self.assertIsNone(self.repo.get("OP#"+req["opId"]))
+   self.assertEqual(self.repo.get("QUOTA"),quota)
+   with self.assertRaises(LibraryError) as status:self.svc.op_status(req["opId"])
+   self.assertEqual((status.exception.status,status.exception.code),(404,"operation-not-found"))
+  self.assertEqual(self.objects.read_committed(receipt["key"],receipt["versionId"]),XML)
+  self.assertEqual(self.svc.list_scores()["items"],[])
  def test_abandon_after_commit_returns_existing_receipt_without_deleting(self):
   r=self.req();u,v=self.upload(r,commit=False)
   receipt=self.svc.commit(u["uploadId"],r["opId"],v)

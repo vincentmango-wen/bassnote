@@ -66,7 +66,7 @@ export class CloudStore{
  }
  async conflict(id,detail){
   const d=await this.getDraft(id);if(!d)return false;
-  return change(draftId(id),['pending','committing','stage-unknown','stage-retry'],{state:'conflict',conflict:{code:detail.code??'conflict',current:detail.current??null,scoreId:detail.scoreId??null}})
+  return change(draftId(id),detail.code==='score-not-found'?['pending']:['pending','committing','stage-unknown','stage-retry'],{state:'conflict',conflict:{code:detail.code??'conflict',current:detail.current??null,scoreId:detail.scoreId??null}})
  }
  async recordReceipt(id,receipt){
   const d=await this.getDraft(id);if(!d||receipt.opId!==d.opId||receipt.sha256!==d.request.sha256||receipt.size!==d.request.size||receipt.branch!==d.request.branch||typeof receipt.scoreId!=='string'||typeof receipt.revisionId!=='string')throw fail('receipt-mismatch');
@@ -81,9 +81,9 @@ export class CloudStore{
   const original=key==='original'?{name:d.request.filename,source:d.bytes}:{name:d.originalSnapshot.name,source:d.originalSnapshot.bytes};
   const four=key==='four'?{name:d.request.filename,source:d.bytes}:d.fourSnapshot?{name:d.fourSnapshot.name,source:d.fourSnapshot.bytes}:null;
   const localId=await saveScore({original,...(four?{four}:{})});
-  // A deleted source is not an active copy parent. Explicitly create an
+  // A deleted or missing source is not an active copy parent. Explicitly create an
   // independent song/recording/score identity without reviving the old one.
-  const deleted=d.conflict?.code==='score-deleted';
+  const deleted=['score-deleted','score-not-found'].includes(d.conflict?.code);
   const intent={...d.request,opId,mode:deleted?'new':'copy',scoreTitle:name,branch:'original',expectedRevision:null};
   if(deleted){intent.songId=crypto.randomUUID();intent.recordingId=crypto.randomUUID();delete intent.copyOf}
   else intent.copyOf=d.request.scoreId??d.conflict?.scoreId;
@@ -161,7 +161,14 @@ export async function syncDraft(store,api,id,manual){
  try{
   if(d.state==='stage-unknown')throw fail('unknown-upload-preserved');
   if(d.state==='pending'||d.state==='stage-retry'){
-   const u=await api.request('/api/uploads','POST',d.request);
+   let u;
+   try{u=await api.request('/api/uploads','POST',d.request)}catch(e){
+    // Only the exact missing-parent response at initiation proves this intent
+    // could not reserve. Never replace a concurrently claimed upload.
+    const parent=d.request.mode==='revise'?d.request.scoreId:d.request.mode==='copy'?d.request.copyOf:null;
+    if(parent&&d.state==='pending'&&!d.uploadId&&e.status===404&&e.code==='score-not-found')await store.conflict(id,{code:e.code,scoreId:parent});
+    throw e;
+   }
    if(u.state==='committed')return store.recordReceipt(id,u.receipt);
    if(typeof u.uploadId!=='string'||!u.uploadId)throw fail('invalid-upload-id');
    if(!await store.claimUpload(id,u.uploadId))throw fail('operation-in-progress');
